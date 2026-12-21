@@ -76,6 +76,7 @@ private:
 	Particle particles[DISPLAYS][PARTICLES];
 	Wanderer wanderers[WANDERERS];
 	char glyphs[DISPLAYS] = {};
+	char shapes[DISPLAYS] = {};	// Where the particles are: a colon that blinks stays one, but dims
 	uint8_t morph[DISPLAYS] = {};
 	bool stale[DISPLAYS] = {};
 	uint8_t *light = nullptr;	// [display][row][column]
