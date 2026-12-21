@@ -1,4 +1,5 @@
 #include <WSInfoHandler.h>
+#include "Diagnostics.h"
 // #include <Uptime.h>
 #include <ArduinoJson.h>
 #include <AsyncWebSocket.h>
@@ -86,6 +87,9 @@ void WSInfoHandler::handle(AsyncWebSocketClient *client, char *data) {
 	value["sync_time"] = lastUpdateTime;
 	value["sync_failed_msg"] = lastFailedMessage;
 	value["sync_failed_cnt"] = failedCount;
+#ifdef DIAGNOSTICS
+	Diagnostics::status(value);
+#endif
 
 	String serializedJSON;
 
