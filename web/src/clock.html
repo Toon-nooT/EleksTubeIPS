@@ -108,6 +108,47 @@
 				<label for="brightness_config">Brightness</label>
 				<input onchange="throttleElementChange(this, 100)" type="range" data-highlight="true" name="brightness_config" id="brightness_config" min="10" max="255" value="255">
 			</div>
+			<!-- Only on clocks with one button: shown when the firmware sends button_click -->
+			<div id="button_click_container" style="display: none;">
+				<div class="clearFloats"></div>
+				<div class="dispInlineLabel">
+					<label for="button_click_group">Button Click</label>
+				</div>
+				<div class="dispInline">
+					<fieldset data-role="controlgroup" data-type="horizontal" data-mini="true" id="button_click_group">
+						<input onchange="elementChange(this)" type="radio" name="button_click" id="button_click_0" value="0">
+						<label for="button_click_0">Display</label>
+						<input onchange="elementChange(this)" type="radio" name="button_click" id="button_click_1" value="1">
+						<label for="button_click_1">Face</label>
+						<input onchange="elementChange(this)" type="radio" name="button_click" id="button_click_2" value="2">
+						<label for="button_click_2">Brightness</label>
+						<input onchange="elementChange(this)" type="radio" name="button_click" id="button_click_3" value="3">
+						<label for="button_click_3">Screen Saver</label>
+					</fieldset>
+				</div>
+				<div class="clearFloats"></div>
+				<div class="dispInlineLabel">
+					<label for="button_hold_group">Button Hold <span class="unit">(1.5 s)</span></label>
+				</div>
+				<div class="dispInline">
+					<fieldset data-role="controlgroup" data-type="horizontal" data-mini="true" id="button_hold_group">
+						<input onchange="elementChange(this)" type="radio" name="button_hold" id="button_hold_0" value="0">
+						<label for="button_hold_0">Nothing</label>
+						<input onchange="elementChange(this)" type="radio" name="button_hold" id="button_hold_1" value="1">
+						<label for="button_hold_1">Display</label>
+						<input onchange="elementChange(this)" type="radio" name="button_hold" id="button_hold_2" value="2">
+						<label for="button_hold_2">Face</label>
+						<input onchange="elementChange(this)" type="radio" name="button_hold" id="button_hold_3" value="3">
+						<label for="button_hold_3">Brightness</label>
+						<input onchange="elementChange(this)" type="radio" name="button_hold" id="button_hold_4" value="4">
+						<label for="button_hold_4">Screen Saver</label>
+					</fieldset>
+				</div>
+				<div class="clearFloats"></div>
+				<p class="hint">A short click does what Button Click says. Holding the button for half a second turns the
+				displays on or off until the next scheduled change. With Button Hold set, that happens when you let go
+				before 1.5 seconds, and holding on does what Button Hold says. Face goes to the next clock face in name order.</p>
+			</div>
 			<div data-role="fieldcontain">
 				<label for="time_zone">Timezone Definition</label> <input maxlength="80"
 					onblur="elementBlur(this);return false;" type="text" id="time_zone"
