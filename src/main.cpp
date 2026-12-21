@@ -848,7 +848,11 @@ void updateDisplays() {
 		}
 
 		tfts->setShowDigits(IPSClock::getTimeOrDate());
-		if (reloadSlides || slidesSet->value != *oldSlidesSet) {
+		// After a restart too, to find which cache directory holds the slides, see ImageUnpacker.h
+		if (reloadSlides || slidesSet->value != *oldSlidesSet || !ImageUnpacker::inUse("/ips/slides_cache", *slidesSet)) {
+			if (reloadSlides) {
+				ImageUnpacker::forget("/ips/slides_cache", *slidesSet);	// Replaced, so unpack it again
+			}
 			reloadSlides = false;
 			slidesSet->value = imageUnpacker->unpackImages("/ips/slides/", "/ips/slides_cache", *slidesSet, *oldSlidesSet);
 			slidesSet->put();
@@ -1557,6 +1561,9 @@ void timeHandler(AsyncWebServerRequest *request) {
 void filesChanged(const String &dir, const String &name, bool uploaded) {
 	// If the file in use was replaced, unpack the new version
 	if (uploaded) {
+		// What's unpacked from the old version is out of date. The one in use is forgotten as it's unpacked again.
+		ImageUnpacker::forget(dir == "faces" ? "/ips/cache" : "/ips/" + dir + "_cache", name);
+
 		if (dir == "faces" && name == IPSClock::getClockFace().value) {
 			ipsClock->reloadClockFace();
 		} else if (dir == "weather" && name == Weather::getIconPack().value) {

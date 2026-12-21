@@ -182,7 +182,11 @@ void Weather::drawSingleDay(uint8_t dimming, int day, int display) {
 }
 
 void Weather::checkIconPack() {
-    if (reloadIcons || getIconPack().value != oldIcons) {
+    // After a restart too, to find which cache directory holds the icons, see ImageUnpacker.h
+    if (reloadIcons || getIconPack().value != oldIcons || !ImageUnpacker::inUse("/ips/weather_cache", getIconPack())) {
+        if (reloadIcons) {
+            ImageUnpacker::forget("/ips/weather_cache", getIconPack());    // Replaced, so unpack it again
+        }
         reloadIcons = false;
         getIconPack() = imageUnpacker->unpackImages("/ips/weather/", "/ips/weather_cache", getIconPack(), oldIcons);
 		getIconPack().put();
