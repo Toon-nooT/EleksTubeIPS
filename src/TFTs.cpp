@@ -4,6 +4,7 @@
 #include <WiFi.h>
 #include "matrix-code-14.h"
 #include <byteswap.h>
+#include <new>
 
 #ifdef TFT_BACKLIGHT_PIN
   #define TFT_BACKLIGHT_OFF  digitalWrite(TFT_BACKLIGHT_PIN, TFT_BACKLIGHT_OFF_VALUE);
@@ -231,6 +232,8 @@ StaticSprite& TFTs::getSprite() {
   static bool initialized = false;
   static StaticSprite *sprite;
 
+  liveBufferUsed = true;  // It's this sprite's
+
   if (!initialized) {
     initialized = true;
     sprite = new StaticSprite(tfts);
@@ -421,6 +424,14 @@ void TFTs::setStatus(const char *label, const char *value, bool split) {
 // The displays in order from the left. Their numbers run the other way on some clocks, see GLOBAL_DEFINES.h.
 static const uint8_t displaysFromLeft[NUM_DIGITS] =
   { HOURS_TENS, HOURS_ONES, MINUTES_TENS, MINUTES_ONES, SECONDS_TENS, SECONDS_ONES };
+
+static uint8_t fromLeft(uint8_t digit) {
+  uint8_t n = 0;
+  while (n < NUM_DIGITS - 1 && displaysFromLeft[n] != digit) {
+    n++;
+  }
+  return n;
+}
 
 void TFTs::setStatus(const DisplayStatus *statuses, uint8_t count) {
   count = std::min(count, (uint8_t)NUM_DIGITS);
@@ -711,6 +722,125 @@ void TFTs::drawMeter(int val, bool first, const char *legend) {
   release();
 }
 
+void TFTs::setLiveFace(const String &name) {
+  bool live = name == "aurora";
+  if (live == isLiveFace()) {
+    return;
+  }
+
+  claim();
+  if (live) {
+#ifndef PSRAM_SPRITE
+    static_assert(sizeof(StaticSprite::output_buffer) >= AuroraClock::BUFFER_SIZE, "The display buffer is too small");
+#endif
+    static_assert(AuroraClock::DISPLAYS == NUM_DIGITS, "It's for six displays");
+    getSprite();
+    // Not enough memory leaves the face's images, which are stills of it
+    aurora = width() == AuroraClock::WIDTH && height() == AuroraClock::HEIGHT ? new (std::nothrow) AuroraClock() : NULL;
+    if (aurora != NULL) {
+      aurora->begin(StaticSprite::output_buffer, esp_random());
+      liveBufferUsed = false;
+      liveRecolor = true;
+      memset(liveBottom, 0, sizeof(liveBottom));
+    }
+  } else {
+    delete aurora;
+    aurora = NULL;
+  }
+  invalidateAllDigits();
+  release();
+}
+
+// Has the live face draw this digit from now on, if there is one and it's a digit of the clock face.
+// Weather icons and slides are images, also with a live face.
+bool TFTs::showLiveDigit(uint8_t digit) {
+  if (aurora == NULL) {
+    return false;
+  }
+  if (showDigits == IPSClock::WEATHER || showDigits == IPSClock::SLIDE_SHOW) {
+    aurora->setGlyph(fromLeft(digit), AuroraClock::NONE);
+    return false;
+  }
+
+  const char *name = icons[digit];
+  char glyph = ' ';
+  if ((name[0] >= '0' && name[0] <= '9') || strcmp(name, "am") == 0 || strcmp(name, "pm") == 0) {
+    glyph = name[0];
+  } else if (strcmp(name, "colon") == 0) {
+    glyph = ':';
+  }
+  aurora->setGlyph(fromLeft(digit), glyph);
+  return true;
+}
+
+void TFTs::pushLive(void *context, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels) {
+  TFTs *tfts = (TFTs *)context;
+  tfts->setAddrWindow(x, y, w, h);
+  tfts->pushPixels(pixels, w * h);
+}
+
+// Half of the displays each frame, the others the next: a frame for all of them can take 30 ms, and the
+// buttons and the web page's changes wait for it.
+void TFTs::animateLiveFace() {
+  unsigned long now = millis();
+  if (aurora == NULL || !enabled || now - liveFrame < AuroraClock::FRAME_MS) {
+    return;
+  }
+  liveFrame = now;
+
+  claim();
+#ifdef USE_DMA
+  while(dmaBusy()) {
+    delay(1);
+  }
+#endif
+
+  if (liveBufferUsed) {
+    liveBufferUsed = false;
+    aurora->bufferLost();
+  }
+
+  if (liveRecolor || liveDimming != dimming) {
+    liveRecolor = false;
+    liveDimming = dimming;
+    uint16_t *colors = aurora->resetColors();
+    for (uint16_t i = 0; i < AuroraClock::COLORS; i++) {
+      uint16_t color = colors[i];
+      if (faceColorSet) {
+        uint16_t r = color >> 11, g = (color >> 5) & 0x3f, b = color & 0x1f;
+        FaceColor::apply(r, g, b, faceColorShift, faceColorStrength);
+        color = r << 11 | g << 5 | b;
+      }
+      colors[i] = dimColor(color);
+    }
+    aurora->useColors();
+  }
+
+  aurora->step();
+
+  static uint8_t half = 0;
+  half ^= 1;
+  uint8_t saved = chip_select.getDigitMap();
+  bool swap = getSwapBytes();
+  setSwapBytes(false);
+  for (uint8_t n = half; n < NUM_DIGITS; n += 2) {
+    uint8_t digit = displaysFromLeft[n];
+    // Not over a status: light there would cover it until it's drawn again, which flickers
+    int16_t bottom = hasStatusOn(digit) ? height() - statusSprite->height() : height();
+    if (bottom != liveBottom[n]) {
+      liveBottom[n] = bottom;
+      aurora->redraw(n);
+    }
+    chip_select.setDigit(digit);
+    startWrite();
+    aurora->render(n, bottom, pushLive, this);
+    endWrite();
+  }
+  setSwapBytes(swap);
+  chip_select.setDigitMap(saved, true);
+  release();
+}
+
 void TFTs::setShowDigits(byte show) {
   showDigits = show;
 }
@@ -821,6 +951,11 @@ void TFTs::clear() {
 void TFTs::setDigit(uint8_t digit, const char *name, show_t show) {
   bool changed = strcmp(icons[digit], name) != 0;
   strcpy(icons[digit], name);
+
+  if (aurora != NULL && strcmp(name, INVALID_DIGIT) == 0) {
+    aurora->setGlyph(fromLeft(digit), AuroraClock::NONE);  // Until it's shown again, as something else may be
+    liveBufferUsed = true;
+  }
   
   if (show != no && (changed || show == force)) {
     showDigit(digit);
@@ -832,6 +967,10 @@ void TFTs::setDigit(uint8_t digit, const char *name, show_t show) {
  */
 void TFTs::showDigit(uint8_t digit) {
   if (!enabled) {
+    return;
+  }
+
+  if (showLiveDigit(digit)) {
     return;
   }
 
@@ -1067,6 +1206,7 @@ bool TFTs::setFaceColor(uint16_t hue, uint8_t strength) {
   faceColorShift = shift;
   faceColorStrength = strength;
   faceColorSet = set;
+  liveRecolor = true;
   return true;
 }
 
