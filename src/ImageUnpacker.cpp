@@ -2,6 +2,7 @@
 
 #include "TFTs.h"
 #include "ImageUnpacker.h"
+#include "Diagnostics.h"
 
 extern void fsChanged();
 extern size_t fsFreeBytes();
@@ -59,6 +60,7 @@ void ImageUnpacker::statusProgressCallback(const char* name, size_t size, size_t
 }
 
 void ImageUnpacker::unpackProgressCallback(uint8_t progress) {
+    DIAG_AT(CLOCK, "unpacking");    // Unpacking a big set takes seconds
 	tfts->drawMeter(progress, newUnpack, unpackName);
 	newUnpack = false;
 }
@@ -140,6 +142,7 @@ static void showError(const String &message) {
 // Tells the clock's displays too, for a set chosen with the buttons
 static void failed(const String &name, int error) {
     Serial.printf("Couldn't unpack %s, error %d\n", name.c_str(), error);
+    DIAG_EVENT("couldn't unpack %s, error %d", name.c_str(), error);
 
     if (outOfSpace(error)) {
         tfts->setStatus("Not enough space!");
@@ -201,7 +204,11 @@ int ImageUnpacker::unpackImages(const String &fileName, const String &dest) {
 
         TarGzUnpacker &unpacker = getUnpacker();
 
+#ifdef DIAGNOSTICS
+        uint32_t started = millis();
+#endif
         bool unpacked = unpacker.tarGzExpander(tarGzFS, fileName.c_str(), tarGzFS, dest.c_str(), nullptr );
+        if (unpacked) DIAG_EVENT("unpacked %s in %u ms", fileName.c_str(), millis() - started);
         fsChanged();    // Files were removed, and maybe added, whether or not that worked
         displayBufferLent = true;   // So everything is drawn again
 
