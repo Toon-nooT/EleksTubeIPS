@@ -1070,9 +1070,10 @@ bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int1
           case 32:
             inputPtr++;
           case 24:
-            b = *inputPtr++;
-            g = *inputPtr++;
-            r = *inputPtr++;
+            // To 5/6/5 bits, like the palette colours below: finalPixel packs them as they are
+            b = *inputPtr++ >> 3;
+            g = *inputPtr++ >> 2;
+            r = *inputPtr++ >> 3;
             break;
           case 16:
             {
