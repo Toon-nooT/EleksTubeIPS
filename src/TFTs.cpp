@@ -1,5 +1,6 @@
 #include "TFTs.h"
 #include "IPSClock.h"
+#include "FaceColor.h"
 #include <WiFi.h>
 #include "matrix-code-14.h"
 #include <byteswap.h>
@@ -963,6 +964,9 @@ bool TFTs::LoadBMPImageIntoBuffer(fs::File &bmpFile) {
     }
     for (uint16_t i = 0; i < paletteSize; i++) {
       palette[i] = read32(bmpFile);
+      if (recolor) {
+        palette[i] = FaceColor::applyToPaletteEntry(palette[i], faceColorShift, faceColorStrength);
+      }
     }
   } else if (bitDepth == 16) {
     // Seek past some data
@@ -1053,6 +1057,19 @@ void TFTs::setMonochromeColor(int color) {
   monochromeColor = color;
 }
 
+bool TFTs::setFaceColor(uint16_t hue, uint8_t strength) {
+  int32_t shift = FaceColor::shiftOf(hue);
+  bool set = FaceColor::changes(hue, strength);
+  if (set == faceColorSet && (!set || (shift == faceColorShift && strength == faceColorStrength))) {
+    return false;
+  }
+
+  faceColorShift = shift;
+  faceColorStrength = strength;
+  faceColorSet = set;
+  return true;
+}
+
 bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int16_t rowSize, bool reversed, MaskData *pMaskData, uint32_t *palette, fs::File &file) {
   // Calculate top left coords of box - default to MIDDLE_CENTER
   int16_t x = (TFT_WIDTH - boxWidth) / 2;
@@ -1125,6 +1142,7 @@ bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int1
 #endif
   // dimColor() takes a uint16_t, so keep -1 meaning 'use the palette'
   int oneBitColor = monochromeColor >= 0 ? dimColor(monochromeColor) : -1;
+  uint16_t lastIn = 0, lastOut = 0;  // Black stays black
 
   for (int row = 0; row < h; row++) {
     size_t read = file.read(inputBuffer, inputBufferSize);
@@ -1143,6 +1161,7 @@ bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int1
     if (
       bitDepth != 16
       || pMaskData->aMask != 0
+      || recolor
 #ifdef TFTS_FX
       || IPSClock::getFx() != IPSClock::NONE
 #endif
@@ -1152,6 +1171,7 @@ bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int1
       dimming != 255
       || bitDepth != 16
       || pMaskData->aMask != 0
+      || recolor
 #ifdef TFTS_FX
       || TFTs::getFx() != NONE
 #endif
@@ -1221,6 +1241,18 @@ bool TFTs::LoadImageBytesIntoSprite(int16_t w, int16_t h, uint8_t bitDepth, int1
               }
             }
             break;
+        }
+        // A palette was recoloured as it was read, see LoadBMPImageIntoBuffer()
+        if (recolor && bitDepth >= 16) {
+          // Faces have runs of the same colour, and the last pixel has the same answer
+          uint16_t in = (r << 11) | (g << 5) | b;
+          if (in != lastIn) {
+            lastIn = in;
+            FaceColor::apply(r, g, b, faceColorShift, faceColorStrength);
+            lastOut = (r << 11) | (g << 5) | b;
+          } else {
+            r = lastOut >> 11; g = (lastOut >> 5) & 0x3f; b = lastOut & 0x1f;
+          }
         }
 #ifdef TFTS_FX
         if (TFTs::getFx() == IPSClock::GREYSCALE) {
@@ -1343,7 +1375,9 @@ TFT_eSprite& TFTs::drawImage(uint8_t digit) {
   strcat(filename, icons[digit]);
   strcat(filename, ".bmp");
   
+  recolor = faceColorSet && showDigits != IPSClock::WEATHER && showDigits != IPSClock::SLIDE_SHOW;
   LoadImageIntoBuffer(filename);
+  recolor = false;
   // }
 #ifdef USE_DMA
   else {

@@ -1,0 +1,46 @@
+/* Recolouring clock faces on the Files page, see facecolor.js */
+#face_files .face-color-btn {
+    position: absolute;
+    top: .7em;
+    right: 3.6em;   /* Left of the delete button */
+    width: 1.6em;
+    height: 1.6em;
+    border-radius: 50%;
+    border: 2px solid rgba(128, 128, 128, .6);
+    background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+    cursor: pointer;
+}
+
+#face_files .face-color-btn:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+/* So the name doesn't run under the button */
+#face_files li > a:first-child {
+    padding-right: 6em;
+}
+
+#face_color_popup {
+    max-width: 640px;
+}
+
+#face_color_preview {
+    display: block;
+    width: 100%;
+    max-height: 40vh;
+    object-fit: contain;
+    border-radius: 4px;
+}
+
+#face_color_popup .face-color-hue .ui-slider-track {
+    background: linear-gradient(90deg, red, yellow, lime, cyan, blue, magenta, red);
+}
+
+#face_color_popup .face-color-hue .ui-slider-bg {
+    display: none;
+}
+
+#face_color_error:empty {
+    display: none;
+}

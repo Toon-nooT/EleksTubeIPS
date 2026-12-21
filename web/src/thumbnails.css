@@ -9,6 +9,10 @@
     transition: opacity .2s, height .2s, margin-top .2s;
 }
 
+#face_files .face-thumb.face-thumb-instant {
+    transition: none;
+}
+
 #face_files .face-thumb.face-thumb-ready {
     height: 66px;	/* Half the canvas height, so it stays sharp on high-density screens */
     width: auto;

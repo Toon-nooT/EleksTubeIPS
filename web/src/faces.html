@@ -5,6 +5,8 @@
             <script src="/secrets.js"></script>
             <link rel="stylesheet" href="/thumbnails.css">
             <script src="/facepack.js"></script>
+            <link rel="stylesheet" href="/facecolor.css">
+            <script src="/facecolor.js"></script>
             <script src="/thumbnails.js"></script>
             <div data-role="header" data-position="fixed">
                 <h1>Files</h1>
@@ -41,6 +43,22 @@
                         <input type="button" value="Delete" onclick="deleteFace(); return true;" data-rel="back" data-theme="b" data-icon="check" data-inline="true" data-mini="true">
                         <a href="#" data-role="button" data-rel="back" data-inline="true" data-mini="true">Cancel</a>
                     </form>
+                </div>
+                <div data-role="popup" id="face_color_popup" class="ui-content" data-overlay-theme="b">
+                    <a href="#" data-rel="back" class="ui-btn ui-corner-all ui-shadow ui-btn-a ui-icon-delete ui-btn-icon-notext ui-btn-right">Close</a>
+                    <h3>Color: <span id="face_color_name"></span></h3>
+                    <p id="face_color_loading">Loading the preview...</p>
+                    <canvas id="face_color_preview" width="1" height="1"></canvas>
+                    <div class="face-color-hue">
+                        <label for="face_color_hue">Hue (degrees)</label>
+                        <input type="range" id="face_color_hue" min="0" max="359" step="1" value="0" data-mini="true">
+                    </div>
+                    <label for="face_color_strength">Strength, to color a white or grey face (%)</label>
+                    <input type="range" id="face_color_strength" min="0" max="100" step="1" value="0" data-mini="true">
+                    <p id="face_color_error" class="error"></p>
+                    <input type="button" id="face_color_save" value="Save &amp; Use" data-theme="b" data-icon="check" data-inline="true" data-mini="true">
+                    <input type="button" id="face_color_reset" value="Reset" data-icon="back" data-inline="true" data-mini="true">
+                    <p class="hint">Reset shows the face as it was uploaded; Save &amp; Use keeps that.</p>
                 </div>
                 <div data-role="popup" id="upload_face_popup" class="ui-content" style="max-width:340px; padding-bottom:2em;">
                     <form action="/upload_face" method="POST" id="faces_form">
