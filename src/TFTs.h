@@ -84,6 +84,14 @@ public:
   bool isEnabled()                   { return enabled; }
   void setDimming(uint8_t dimming);
 
+  // A new picture on all displays (another mode, face, icon pack or slide set) can fade through black.
+  // It dims the backlight, so only on builds that dim with it (DIM_WITH_TFT_BACKLIGHT_PIN). Any task
+  // can request it; the clock task fades out before it draws, and in again once it has drawn.
+  void setFadeTime(uint16_t ms)      { fadeMs = ms; }   // Each way, 0 = off
+  void requestFade()                 { if (fadeMs > 0) fadeRequested = true; }
+  void fadeOut();
+  void fadeIn();
+
   // Making chip_select public so we don't have to proxy all methods, and the caller can just use it directly.
   ChipSelect chip_select;
 
@@ -106,6 +114,11 @@ public:
   void setMonochromeColor(int color);
 
 private:
+  volatile bool fadeRequested = false;
+  bool fadedOut = false;    // The backlight is off for a fade: fadeIn() turns it on again
+  uint16_t fadeMs = 0;
+  void rampBacklight(bool up);
+
   static SemaphoreHandle_t tftMutex;
 
   TFT_eSprite& getStatusSprite(int16_t height);

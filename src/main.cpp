@@ -394,6 +394,19 @@ CompositeConfigItem passwordConfig("passwords", 0, passwordSet);
 // Settings added after 2.1.16. Number of LEDs.
 IntConfigItem ledCount("led_count", NUM_LEDS);
 
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+// Settings added after 2.2.1, only on clocks that dim with the backlight: a new picture on all displays
+// fades out and in through black, taking this many tenths of a second each way, 0 = off. See TFTs::fadeOut().
+ByteConfigItem imageFade("image_fade", 0);
+
+IRAMPtrArray<BaseConfigItem*> imageFadeSet {
+	&imageFade,
+	0
+};
+
+CompositeConfigItem imageFadeConfig("fade", 0, imageFadeSet);
+#endif
+
 // All configurations
 IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&globalConfig,
@@ -409,6 +422,9 @@ IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&accessPointConfig,
 	&passwordConfig,
 	&Backlights::getLEDCount(),
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+	&imageFadeConfig,
+#endif
 	0
 };
 
@@ -508,6 +524,7 @@ unsigned long lastDisplayChange = 0;
 
 void onDisplayChanged(ConfigItem<int> &item) {
 	lastDisplayChange = millis();	// However it changed, show it for a whole cycle
+	tfts->requestFade();
 	tfts->invalidateAllDigits();
 
 	weather->redraw();
@@ -745,12 +762,19 @@ void updateDisplays() {
 			broadcastUpdate(*slidesSet);
 			broadcastFSChange();
 			*oldSlidesSet = slidesSet->value;
+			tfts->requestFade();
 			tfts->claim();
 			tfts->invalidateAllDigits();
 			tfts->release();
 		}
 		weather->checkIconPack();
 		ipsClock->checkIconPack();
+
+		// A new picture fades in: out now, and in once it's drawn, see clockTaskFn()
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+		tfts->setFadeTime(imageFade.value * 100);
+#endif
+		tfts->fadeOut();
 
 		switch (IPSClock::getTimeOrDate().value) {
 			case IPSClock::WEATHER:
@@ -945,6 +969,7 @@ void clockTaskFn(void *pArg) {
 		// and MQTT carry on.
 		if (xSemaphoreTake(memMutex, 0) == pdTRUE) {
 			updateDisplays();
+			tfts->fadeIn();		// If updateDisplays() faded out for a new picture, now it's drawn
 			xSemaphoreGive(memMutex);
 		}
 
@@ -1956,7 +1981,11 @@ void redrawMenu() {
 
 // The display cycle is shown on the clock page, but stored apart from the other clock settings
 String clockCallback() {
-	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON();
+	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON()
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+		+ ",\"image_fade\":" + imageFade.toJSON()
+#endif
+		;
 }
 
 // The MQTT page is sent everything but the password, and only whether there is one

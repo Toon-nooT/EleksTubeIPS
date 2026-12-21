@@ -108,6 +108,24 @@
 				<label for="brightness_config">Brightness</label>
 				<input onchange="throttleElementChange(this, 100)" type="range" data-highlight="true" name="brightness_config" id="brightness_config" min="10" max="255" value="255">
 			</div>
+			<div id="image_fade_container" style="display: none;">
+				<div class="dispInlineLabel">
+					<label for="image_fade_group">Fade</label>
+				</div>
+				<div class="dispInline">
+					<fieldset data-role="controlgroup" data-type="horizontal" data-mini="true" id="image_fade_group">
+						<input onchange="elementChange(this)" type="radio" name="image_fade" id="image_fade_0" value="0">
+						<label for="image_fade_0">Off</label>
+						<input onchange="elementChange(this)" type="radio" name="image_fade" id="image_fade_1" value="1">
+						<label for="image_fade_1">Quick</label>
+						<input onchange="elementChange(this)" type="radio" name="image_fade" id="image_fade_3" value="3">
+						<label for="image_fade_3">Slow</label>
+					</fieldset>
+				</div>
+				<div class="clearFloats"></div>
+				<p class="hint">Fades through black when all displays change: another display mode, clock face, weather icons
+				or slide set. Quick takes 0.2 seconds, Slow 0.6. Not when a single digit changes.</p>
+			</div>
 			<div data-role="fieldcontain">
 				<label for="time_zone">Timezone Definition</label> <input maxlength="80"
 					onblur="elementBlur(this);return false;" type="text" id="time_zone"
