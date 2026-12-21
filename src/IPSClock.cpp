@@ -87,7 +87,11 @@ bool IPSClock::clockOn() {
 }
 
 void IPSClock::checkIconPack() {
-    if (reloadFace || getClockFace().value != oldClockFace) {
+    // After a restart too, to find which cache directory holds the face, see ImageUnpacker.h
+    if (reloadFace || getClockFace().value != oldClockFace || !ImageUnpacker::inUse("/ips/cache", getClockFace())) {
+        if (reloadFace) {
+            ImageUnpacker::forget("/ips/cache", getClockFace());   // Replaced, so unpack it again
+        }
         reloadFace = false;
         getClockFace() = imageUnpacker->unpackImages("/ips/faces/", "/ips/cache", getClockFace(), oldClockFace);
         getClockFace().put();

@@ -1241,13 +1241,15 @@ TFT_eSprite& TFTs::drawImage(uint8_t digit) {
 #endif
   chip_select.setDigit(digit);
 
+  // Each cache has two directories, see ImageUnpacker.h
   if (showDigits == IPSClock::WEATHER) {
-    strcpy(filename, "/ips/weather_cache/");
+    strcpy(filename, ImageUnpacker::cacheDir("/ips/weather_cache").c_str());
   } else if (showDigits == IPSClock::SLIDE_SHOW) {
-    strcpy(filename, "/ips/slides_cache/");
+    strcpy(filename, ImageUnpacker::cacheDir("/ips/slides_cache").c_str());
   } else {
-    strcpy(filename, "/ips/cache/");
+    strcpy(filename, ImageUnpacker::cacheDir("/ips/cache").c_str());
   }
+  strcat(filename, "/");
   strcat(filename, icons[digit]);
   strcat(filename, ".bmp");
   

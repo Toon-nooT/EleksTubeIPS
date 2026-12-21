@@ -14,6 +14,46 @@ static const size_t blockSize = 4096;
 bool ImageUnpacker::newUnpack = true;
 const char* ImageUnpacker::unpackName = "";
 
+// In each cache directory, the name of the set it holds. Written once all of the set is there, and
+// removed before any of it is, so a directory without it is never taken for a set.
+static const char *const setMarker = "/.set";
+
+// The caches, see ImageUnpacker.h: faces, weather icons and slides. Only the clock task changes them,
+// as it does all the unpacking.
+struct Cache {
+    String dirs[2];     // destDir, then destDir + "_2"
+    int active = 0;     // The one the displays draw from
+    String name;        // The set in use, once unpackImages() has found it
+};
+static Cache caches[3];
+
+static Cache *findCache(const String &destDir) {
+    for (Cache &cache : caches) {
+        if (cache.dirs[0] == destDir) {
+            return &cache;
+        }
+    }
+    return nullptr;
+}
+
+static String setIn(const String &dir) {
+    String path(dir + setMarker);
+    if (!LittleFS.exists(path)) {
+        return String();
+    }
+    fs::File file = LittleFS.open(path);
+    String name = file.readString();
+    file.close();
+    return name;
+}
+
+static void setSetIn(const String &dir, const String &name) {
+    fs::File file = LittleFS.open(dir + setMarker, FILE_WRITE);
+    file.print(name);
+    file.close();
+    fsChanged();
+}
+
 bool ImageUnpacker::isValidName(const String &name) {
     // Names are stored in config items that hold at most 25 characters, and end up in file
     // paths and in JSON that the web UI builds by hand
@@ -94,6 +134,67 @@ static size_t spaceUsed(const String &dir) {
     return used;
 }
 
+// Removes the files in dir, the marker first
+static void empty(const String &dir) {
+    LittleFS.remove(dir + setMarker);
+
+    fs::File d = LittleFS.open(dir);
+    String name = d.getNextFileName();
+    while(name.length() > 0){
+        LittleFS.remove(name);
+        name = d.getNextFileName();
+    }
+    d.close();
+    fsChanged();
+}
+
+// The cache for destDir, set up from what's in its directories the first time. inUse is the set the
+// displays showed until now.
+static Cache &getCache(const String &destDir, const String &inUse) {
+    Cache *found = findCache(destDir);
+    if (found) {
+        return *found;
+    }
+
+    Cache *cache = findCache("");
+    if (!cache) {
+        static Cache spare;     // More caches than expected. Works, but forgets the other directory.
+        cache = &spare;
+    }
+    cache->dirs[0] = destDir;
+    cache->dirs[1] = destDir + "_2";
+
+    if (setIn(cache->dirs[1]) == inUse) {
+        cache->active = 1;
+    } else if (setIn(cache->dirs[0]).length() == 0 && !LittleFS.exists(cache->dirs[1]) && spaceUsed(destDir) > 0) {
+        // Unpacked by a firmware with one directory, or in the filesystem image: it holds the set in use
+        setSetIn(destDir, inUse);
+        LittleFS.mkdir(cache->dirs[1]);     // So this is only done once
+    }
+
+    return *cache;
+}
+
+bool ImageUnpacker::inUse(const String &destDir, const String &name) {
+    Cache *cache = findCache(destDir);
+    return cache && cache->name == name;
+}
+
+const String& ImageUnpacker::cacheDir(const String &destDir) {
+    Cache *cache = findCache(destDir);
+    return cache ? cache->dirs[cache->active] : destDir;
+}
+
+void ImageUnpacker::forget(const String &destDir, const String &name) {
+    const String dirs[] = { destDir, destDir + "_2" };
+    for (const String &dir : dirs) {
+        if (setIn(dir) == name) {
+            LittleFS.remove(dir + setMarker);
+            fsChanged();
+        }
+    }
+}
+
 // Whether the unpack failed because the filesystem is full. It fails to create or write a file for
 // no other reason.
 static bool outOfSpace(int error) {
@@ -156,17 +257,39 @@ static void failed(const String &name, int error) {
 }
 
 const String& ImageUnpacker::unpackImages(const String &srcDir, const String &destDir, const String &newFaces, const String &oldFaces) {
+    bool restarted = !findCache(destDir);
+    Cache &cache = getCache(destDir, oldFaces);
+
+    // Unpacked already, in either directory
+    for (int i = 0; i < 2; i++) {
+        if (setIn(cache.dirs[i]) == newFaces) {
+            cache.active = i;
+            cache.name = newFaces;
+            showError("");
+            return newFaces;
+        }
+    }
+
+    cache.name = oldFaces;      // Unless newFaces is unpacked below
+    if (restarted && newFaces == oldFaces) {
+        // Neither directory says it holds the set in use, after a restart. Nothing is unpacked while
+        // the clock starts, so it draws from the first, as it did when there was one.
+        return oldFaces;
+    }
     String fileName(srcDir + newFaces + ".tar.gz");
 
-    // Unpacking needs at least the size of the tar, and the files unpacked now give their space back.
-    // Checking before they're removed keeps them if the new set can't fit. Each file takes whole
-    // blocks, and the tar doesn't say how many it holds, so a set can pass this and still not fit.
-    // That's caught as it's unpacked, see unpackImages() below.
+    // Into the directory not in use, so the set in use stays whole until the new one is. Unpacking needs
+    // at least the size of the tar, and the files there now give their space back. If that isn't
+    // enough, the set in use goes too, as when there was one directory. Checking before any files are
+    // removed keeps them if the new set can't fit. Each file takes whole blocks, and the tar doesn't
+    // say how many it holds, so a set can pass this and still not fit. That's caught as it's
+    // unpacked, see unpackImages() below.
+    int into = 1 - cache.active;
     size_t needed = tarSize(fileName);
     if (needed == 0) {
         failed(newFaces, ESP32_TARGZ_UZLIB_PARSE_HEADER_FAILED);
         return oldFaces;
-    } else if (needed > fsFreeBytes() + spaceUsed(destDir)) {
+    } else if (needed > fsFreeBytes() + spaceUsed(cache.dirs[0]) + spaceUsed(cache.dirs[1])) {
         failed(newFaces, ESP32_TARGZ_FS_FULL_ERROR);
         return oldFaces;
     } else if (!waitForMemory()) {
@@ -174,15 +297,27 @@ const String& ImageUnpacker::unpackImages(const String &srcDir, const String &de
         return oldFaces;
     }
 
-    int error = unpackImages(fileName, destDir);
+    if (needed > fsFreeBytes() + spaceUsed(cache.dirs[into])) {
+        empty(cache.dirs[into]);
+        into = cache.active;
+    }
+
+    int error = unpackImages(fileName, cache.dirs[into]);
     if (error == ESP32_TARGZ_OK) {
+        setSetIn(cache.dirs[into], newFaces);
+        cache.active = into;
+        cache.name = newFaces;
         showError("");
         return newFaces;
     }
 
     failed(newFaces, error);
-    if (newFaces != oldFaces) {     // Otherwise the set in use was replaced, and the old one has gone
-        unpackImages(srcDir + oldFaces + ".tar.gz", destDir);
+    // The set in use is still there, unless it made room. Then unpack it again, unless it was what
+    // failed (its .tar.gz was replaced).
+    if (into == cache.active && newFaces != oldFaces) {
+        if (unpackImages(srcDir + oldFaces + ".tar.gz", cache.dirs[into]) == ESP32_TARGZ_OK) {
+            setSetIn(cache.dirs[into], oldFaces);
+        }
     }
     return oldFaces;
 }
@@ -193,13 +328,8 @@ int ImageUnpacker::unpackImages(const String &fileName, const String &dest) {
         newUnpack = true;
         waitForMemory();    // Again, as the web server may have taken it since, and for going back
 
-        fs::File dir = LittleFS.open(dest);
-        String name = dir.getNextFileName();
-        while(name.length() > 0){
-            LittleFS.remove(name);
-            name = dir.getNextFileName();
-        }
-        dir.close();
+        LittleFS.mkdir(dest);   // The second directory, the first time
+        empty(dest);
 
         TarGzUnpacker &unpacker = getUnpacker();
 
