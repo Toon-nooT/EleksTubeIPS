@@ -873,6 +873,15 @@ void setDisplaysEnabled(bool enabled) {
 	}
 }
 
+void runSnowAnimation() {
+	setDisplaysEnabled(true);
+	tfts->setShowDigits(IPSClock::getTimeOrDate());
+	tfts->setDimming(ipsClock->getBrightness());
+	tfts->animateSnow();
+	tfts->invalidateAllDigits();	// For when it stops
+	weather->redraw();
+}
+
 void runMatrixAnimation() {
 	setDisplaysEnabled(true);	// e.g. the screen saver was just switched from blank to matrix
 	tfts->setShowDigits(IPSClock::getTimeOrDate());
@@ -918,6 +927,9 @@ void updateDisplays() {
 		switch(ScreenSaver::getScreenSaver()) {
 			case ScreenSaver::BLANK:
 				setDisplaysEnabled(false);
+				break;
+			case ScreenSaver::SNOW:
+				runSnowAnimation();
 				break;
 			default:
 				runMatrixAnimation();
