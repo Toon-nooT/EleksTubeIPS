@@ -34,6 +34,7 @@
 #include "WSMenuHandler.h"
 #include "WSConfigHandler.h"
 #include "WSInfoHandler.h"
+#include "Diagnostics.h"
 #include "OpenWeatherMapWeatherService.h"
 #include "weather.h"
 #include "ScreenSaver.h"
@@ -400,6 +401,13 @@ EEPROMConfig config(rootConfig);
 
 void asyncTimeSetCallback(String time) {
 	DEBUG(time);
+#ifdef DIAGNOSTICS
+	static bool synced = false;		// Only the first, it syncs every hour
+	if (!synced) {
+		synced = true;
+		DIAG_EVENT("time synced");
+	}
+#endif
 	tfts->setStatus("NTP time received...");
 #ifndef DS1302
 	rtcTimeSync->enabled(false);
@@ -412,6 +420,7 @@ void asyncTimeSetCallback(String time) {
 
 void asyncTimeErrorCallback(String msg) {
 	DEBUG(msg);
+	DIAG_EVENT("time sync failed: %s", msg.c_str());
 #ifndef DS1302
 	rtcTimeSync->enabled(true);
 #else
@@ -889,6 +898,7 @@ void clockTaskFn(void *pArg) {
 
 	while (true) {
 		vTaskDelay(toSleep);
+		DIAG_AT(CLOCK, "mqtt publish");
 
 		// Discovery and publishing the state take a few K, so they are tried again later if the weather
 		// is being fetched. Publish at most once a second so that something that changes quickly, like
@@ -908,10 +918,19 @@ void clockTaskFn(void *pArg) {
 			}
 		}
 
+		DIAG_AT(CLOCK, "schedule");
 		uptime.loop();
 		ipsClock->updateSchedule();
+#ifdef DIAGNOSTICS
+		static bool displaysOn = true;
+		if (ipsClock->clockOn() != displaysOn) {
+			displaysOn = !displaysOn;
+			DIAG_EVENT("displays %s", displaysOn ? "on" : "off");
+		}
+#endif
 		showAccessPoint();
 		showRTCBattery();
+		DIAG_AT(CLOCK, "buttons");
 		readButtons();
 
 		// Memory is an issue if the displays need a .gz.tar file unpacked and the weather task
@@ -920,10 +939,12 @@ void clockTaskFn(void *pArg) {
 		// fetched, TLS has the display buffer. So the displays wait until it's done, but the buttons
 		// and MQTT carry on.
 		if (xSemaphoreTake(memMutex, 0) == pdTRUE) {
+			DIAG_AT(CLOCK, "displays");
 			updateDisplays();
 			xSemaphoreGive(memMutex);
 		}
 
+		DIAG_AT(CLOCK, "mqtt connection");
 		mqttBroker->checkConnection();
 	}
 }
@@ -1001,6 +1022,7 @@ void weatherTaskFn(void *pArg) {
 			weather->redraw();	// Even a failed update can have changed part of the forecast
 			if (!gotWeather) {
 				DEBUG("Failed to get weather");
+				DIAG_EVENT("weather: fetch failed, heap %u largest block", heap_caps_get_largest_free_block(MALLOC_CAP_8BIT));
 				toSleep = pdMS_TO_TICKS(180000);	// Try again in 3 minutes
 			}
 		}
@@ -1777,6 +1799,9 @@ void configureWebServer() {
 		request->send(response);
 	});
 
+#ifdef DIAGNOSTICS
+	Diagnostics::addRoutes(server);
+#endif
 	server->serveStatic("/", LittleFS, "/");
 	server->on("/", HTTP_GET, mainHandler).setFilter(ON_STA_FILTER);
 	server->on("/custom", HTTP_GET | HTTP_POST, customHandler);
@@ -1981,6 +2006,7 @@ void ledTaskFn(void *pArg) {
 			backlights->setBrightness(ipsClock->getBrightness());
 			backlights->loop();
 		}
+		DIAG_BEAT(LED);
 		delay(16);
 	}
 }
@@ -2330,10 +2356,13 @@ void SetupServer() {
 
 void wifiManagerTaskFn(void *pArg) {
 	while(true) {
+		DIAG_AT(WIFI, "waiting for wsMutex");
 		xSemaphoreTake(wsMutex, portMAX_DELAY);
+		DIAG_AT(WIFI, "Wi-Fi manager");
 		wifiManager->loop();
 		xSemaphoreGive(wsMutex);
 
+		DIAG_AT(WIFI, "watchdog");
 		closeIdleAccessPoint();
 		WiFiWatchdog::loop();
 
@@ -2371,6 +2400,9 @@ void setup() {
 	);
 
 	LittleFS.begin(false, fsMountPoint);
+#ifdef DIAGNOSTICS
+	Diagnostics::begin(LittleFS, manifest[1]);
+#endif
 
 	// Setup TFTs
 	tfts->begin(LittleFS);

@@ -40,5 +40,46 @@
 						<tr><th>Sync&nbsp;Failed&nbsp;Count</th><td id="sync_failed_cnt">...</td></tr>
 					</tbody>
 				</table>
+				<!-- Only on firmware built with DIAGNOSTICS: updateElements() shows the container when its fields arrive -->
+				<div id="diag_last_boot_container" style="display:none">
+					<h3>Diagnostics</h3>
+					<table data-role="table" id="diag-info" data-mode="columntoggle:none" class="ui-responsive table-stripe">
+						<tbody>
+							<tr><th>Last&nbsp;Restart</th><td id="diag_last_boot">...</td></tr>
+							<tr><th>Core&nbsp;Dump</th><td><span id="diag_core_dump">...</span> <a href="/diag/coredump.bin" download data-ajax="false">download</a></td></tr>
+						</tbody>
+					</table>
+					<p>Event log, newest last. <a href="#" id="diag_events_reload">Reload</a> &middot; <a href="/diag/events.log" target="_blank" data-ajax="false">current file</a> &middot; <a href="/diag/events.old.log" target="_blank" data-ajax="false">older</a></p>
+					<pre id="diag_events" class="diag-events"></pre>
+				</div>
+				<script>
+					(function () {
+						function show(text) {
+							var lines = text.trim().split('\n');
+							$('#diag_events').text(lines.slice(-80).join('\n'));
+						}
+						function load() {
+							// Both files: the newest lines may just have rotated into the old one
+							var get = function (url) {
+								return fetch(url, { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).catch(function () { return ''; });
+							};
+							Promise.all([get('/diag/events.old.log'), get('/diag/events.log')]).then(function (parts) {
+								show(parts.join('\n') || 'No events yet.');
+							});
+						}
+						$(document).on('pagecontainershow', function (event, ui) {
+							if (ui.toPage && ui.toPage.attr('id') == 'Info' && $('#diag_last_boot_container').is(':visible')) load();
+						});
+						$('#diag_events_reload').on('click', function () { load(); return false; });
+						// The container shows once the info arrives
+						new MutationObserver(function () { if ($('#diag_last_boot_container').is(':visible') && !$('#diag_events').text()) load(); })
+							.observe(document.getElementById('diag_last_boot_container'), { attributes: true, attributeFilter: ['style'] });
+					})();
+				</script>
+				<style>
+					#diag_last_boot_container h3 { margin: 1.2em 0 .6em; }
+					.diag-events { font-size: 0.75em; max-height: 24em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+						background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+				</style>
 			</div>
         </div>
