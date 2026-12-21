@@ -71,6 +71,10 @@ void AuroraClock::setGlyph(uint8_t display, char glyph) {
 		stale[display] = true;
 	}
 	glyphs[display] = glyph;
+	if (shapes[display] == ':' && (glyph == ':' || glyph == ' ')) {
+		return;
+	}
+	shapes[display] = glyph;
 	morph[display] = MORPH_FRAMES;
 
 	// Blown up and apart, then they find their new places
@@ -132,7 +136,8 @@ void AuroraClock::add(uint8_t *grid, int16_t x, int16_t y, uint8_t amount) {
 
 void AuroraClock::moveParticles(uint8_t d) {
 	uint8_t *grid = light + (size_t)d * COLUMNS * ROWS;
-	const uint8_t (*points)[2] = auroraPoints(glyphs[d]);
+	const uint8_t (*points)[2] = auroraPoints(shapes[d]);
+	bool dark = glyphs[d] == ' ';
 	bool settling = morph[d] > 0;
 	if (settling) {
 		morph[d]--;
@@ -144,10 +149,9 @@ void AuroraClock::moveParticles(uint8_t d) {
 		int32_t tx, ty;
 		uint8_t flat = 0;		// How level the stroke is here, 0-255: rays rise from level ones
 		if (points == nullptr) {
-			// Nothing to show: they drift low over the ground
+			// Nothing to show: they glimmer low over the ground
 			tx = (int32_t)(p.at >> 9) * UNIT + wave(p.phase) / 8;
-			ty = (HEIGHT - 14) * UNIT + wave(p.phase + p.pace) / 2;
-			flat = 60;
+			ty = (HEIGHT - 10 - (p.pace >> 3)) * UNIT + wave(p.phase + p.pace) / 2;
 		} else {
 			// To and fro along a part of the stroke, not past its ends
 			int32_t place = p.at + (int32_t)wave((frame >> 1) + p.pace) * 7;
@@ -179,6 +183,11 @@ void AuroraClock::moveParticles(uint8_t d) {
 		p.x += p.vx;
 		p.y += p.vy;
 
+		if (dark) {
+			add(grid, p.x, p.y, 5 + (wave(p.phase) >> 6));
+			continue;
+		}
+
 		add(grid, p.x, p.y, CORE + (wave(p.phase) >> 6));
 		const int16_t near = CELL * UNIT;
 		add(grid, p.x - near, p.y, HALO);
@@ -187,9 +196,6 @@ void AuroraClock::moveParticles(uint8_t d) {
 		add(grid, p.x, p.y + near, HALO);
 
 		uint8_t height = (uint32_t)curtain((int32_t)d * WIDTH + p.x / UNIT) * flat * 5 >> 13;	// 0-39 cells
-		if (points == nullptr) {
-			height /= 2;
-		}
 		uint16_t amount = RAY * 16;
 		int16_t y = p.y;
 		for (uint8_t i = 1; i <= height; i++) {
