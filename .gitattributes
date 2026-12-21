@@ -1,0 +1,3 @@
+# The patches are applied with git apply to library sources that use LF line endings,
+# so they must keep LF even on a Windows checkout with core.autocrlf=true.
+*.patch eol=lf
