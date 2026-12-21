@@ -94,7 +94,10 @@ void IPSClock::checkIconPack() {
         }
         reloadFace = false;
         getClockFace() = imageUnpacker->unpackImages("/ips/faces/", "/ips/cache", getClockFace(), oldClockFace);
-        getClockFace().put();
+        if (saveFace) {
+            getClockFace().put();
+        }
+        saveFace = true;
         broadcastUpdate(getClockFace());
         broadcastFSChange();
         oldClockFace = getClockFace();
