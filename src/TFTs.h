@@ -7,6 +7,7 @@
 #include <TFT_eSPI.h>
 #include "ChipSelect.h"
 #include "DigitalRainAnimation.h"
+#include "AuroraClock.h"
 
 #define TFT_PWM_CHANNEL 0
 #define TFT_PWM_FREQ 20000   // PWM frequency for TFT dimming (Hz)
@@ -75,6 +76,13 @@ public:
 
   void animateRain();
 
+  // A live clock face draws its digits itself, moving all the time, instead of from images: "aurora", or
+  // anything else for images. It's one if its .tar.gz has a live.txt that says so, see checkLiveFace().
+  void setLiveFace(const String &name);
+  bool isLiveFace()                  { return aurora != NULL; }
+  // Draws its next frame, if one is due. Call it often.
+  void animateLiveFace();
+
   void setImageJustification(image_justification_t value) { imageJustification = value; }
   void setBox(uint16_t w, uint16_t h) { boxWidth = w; boxHeight = h; }
   // Controls the power to all displays
@@ -109,6 +117,16 @@ public:
   bool setFaceColor(uint16_t hue, uint8_t strength);
 
 private:
+  AuroraClock *aurora = NULL;     // Only while a live face is in use: it's 13 KB
+  bool liveBufferUsed = false;    // By something else than the live face
+  bool liveRecolor = false;
+  uint8_t liveDimming = 0;
+  int16_t liveBottom[NUM_DIGITS];
+  unsigned long liveFrame = 0;
+  bool showLiveDigit(uint8_t digit);
+  bool hasStatusOn(uint8_t digit);
+  static void pushLive(void *tfts, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels);
+
   static SemaphoreHandle_t tftMutex;
 
   TFT_eSprite& getStatusSprite(int16_t height);

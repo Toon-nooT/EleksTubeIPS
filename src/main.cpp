@@ -716,6 +716,26 @@ void checkFaceColor() {
 	}
 }
 
+// Whether the clock face in use is a live one: its .tar.gz has a live.txt then, with the name of what draws
+// it. Looked up again when another set is unpacked, not every time.
+void checkLiveFace() {
+	static String liveFace;
+
+	const String dir("/ips/cache");
+	if (liveFace != dir + IPSClock::getClockFace().value) {
+		liveFace = dir + IPSClock::getClockFace().value;
+
+		String name;
+		if (LittleFS.exists(dir + "/live.txt")) {
+			fs::File file = LittleFS.open(dir + "/live.txt");
+			name = file.readStringUntil('\n');
+			name.trim();
+			file.close();
+		}
+		tfts->setLiveFace(name);
+	}
+}
+
 // Everything that draws, which uses the display buffer. Only call it holding memMutex.
 void updateDisplays() {
 	if (displayBufferLent) {
@@ -774,6 +794,7 @@ void updateDisplays() {
 		weather->checkIconPack();
 		ipsClock->checkIconPack();
 		checkFaceColor();
+		checkLiveFace();
 
 		switch (IPSClock::getTimeOrDate().value) {
 			case IPSClock::WEATHER:
@@ -792,6 +813,7 @@ void updateDisplays() {
 				if (timeSync->initialized()) {
 #endif
 					ipsClock->loop();
+					tfts->animateLiveFace();
 					if (ipsClock->getFourDigitDisplay() == IPSClock::FOUR_WITH_WEATHER && IPSClock::getTimeOrDate().value == IPSClock::TIME) {
 						weather->drawSingleDay(ipsClock->getBrightness(), 0, 0);
 					}
