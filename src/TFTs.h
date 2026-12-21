@@ -104,6 +104,9 @@ public:
 
   uint16_t dimColor(uint16_t pixel);
   void setMonochromeColor(int color);
+  // Recolours the clock face's digits, not weather icons or slides, see FaceColor.h. True if that changed
+  // anything, so the digits need drawing again.
+  bool setFaceColor(uint16_t hue, uint8_t strength);
 
 private:
   static SemaphoreHandle_t tftMutex;
@@ -125,6 +128,10 @@ private:
   uint16_t boxHeight = TFT_HEIGHT;
   uint8_t dimming = 255; // amount of dimming graphics
   int monochromeColor = -1;
+  int32_t faceColorShift = 0;
+  uint8_t faceColorStrength = 0;
+  bool faceColorSet = false;
+  bool recolor = false;  // While drawImage() draws a digit of the clock face
 
   unsigned long statusTime = 0;
   unsigned long statusDuration = 5000;

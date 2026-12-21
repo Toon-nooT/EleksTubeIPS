@@ -30,6 +30,7 @@
 #include <eSPI_Menu.h>
 
 #include "TFTs.h"
+#include "FaceColors.h"
 #include "IPSClock.h"
 #include "Backlights.h"
 #include "GPIOButton.h"
@@ -289,6 +290,7 @@ StringConfigItem *fileSet = new StringConfigItem("file_set", 10, "faces");
 StringConfigItem *slidesSet = new StringConfigItem("slide_show", 25, "anime_female");
 String *oldSlidesSet = new String("anime_female");
 bool reloadSlides = false;	// Unpack the slide show again, e.g. after it was replaced
+volatile bool faceColorChanged = true;	// Read the clock face's colour again, see checkFaceColor()
 
 IRAMPtrArray<BaseConfigItem*> faceSet {
 	// Faces
@@ -694,6 +696,26 @@ void runMatrixAnimation() {
 // images has, see ImageUnpacker
 volatile bool displayBufferLent = false;
 
+// The colour chosen for the clock face on the Files page, see FaceColors.h. Read again when the face
+// changes or a colour is saved, not every time a digit is drawn.
+void checkFaceColor() {
+	static String colorFace;
+
+	if (faceColorChanged || colorFace != IPSClock::getClockFace().value) {
+		faceColorChanged = false;
+		colorFace = IPSClock::getClockFace().value;
+
+		uint16_t hue;
+		uint8_t strength;
+		FaceColors::get(colorFace, hue, strength);
+		tfts->claim();
+		if (tfts->setFaceColor(hue, strength)) {
+			tfts->invalidateAllDigits();
+		}
+		tfts->release();
+	}
+}
+
 // Everything that draws, which uses the display buffer. Only call it holding memMutex.
 void updateDisplays() {
 	if (displayBufferLent) {
@@ -751,6 +773,7 @@ void updateDisplays() {
 		}
 		weather->checkIconPack();
 		ipsClock->checkIconPack();
+		checkFaceColor();
 
 		switch (IPSClock::getTimeOrDate().value) {
 			case IPSClock::WEATHER:
@@ -1441,6 +1464,9 @@ void filesChanged(const String &dir, const String &name, bool uploaded) {
 		} else if (dir == "slides" && name == slidesSet->value) {
 			reloadSlides = true;
 		}
+	} else if (dir == "faces") {
+		FaceColors::set(name, 0, 0);	// Its colour goes with it
+		faceColorChanged = true;
 	}
 
 	wsFacesHandler.broadcast(*ws, 0);
@@ -1448,6 +1474,25 @@ void filesChanged(const String &dir, const String &name, bool uploaded) {
 }
 
 #define DELETE_FACE_URL "/delete_face/"
+
+// From the Files page: the colour for a clock face, see FaceColors.h. Hue 0 with strength 0 puts the
+// face back as it was uploaded. The page selects the face itself.
+void handleFaceColor(AsyncWebServerRequest *request) {
+	String name = request->arg("name");
+	long hue = request->arg("hue").toInt();
+	long strength = request->arg("strength").toInt();
+
+	if (name.length() == 0 || name.indexOf('/') >= 0 || !LittleFS.exists("/ips/faces/" + name + ".tar.gz")) {
+		request->send(404, "text/plain", "No such clock face");
+	} else if (hue < 0 || hue > 359 || strength < 0 || strength > 100) {
+		request->send(400, "text/plain", "Hue is 0-359 and strength 0-100");
+	} else if (!FaceColors::set(name, hue, strength)) {
+		request->send(500, "text/plain", "Couldn't save the color");
+	} else {
+		faceColorChanged = true;
+		request->send(200, "text/plain", "Color saved");
+	}
+}
 
 void handleDelete(AsyncWebServerRequest *request) {
 	DEBUG("Got delete request");
@@ -1847,6 +1892,7 @@ void configureWebServer() {
 	server->on("/upload_face", HTTP_POST, handleUploadDone, handleUpload);
 	// A wildcard rather than a regex because std::regex adds well over 100K to the image
 	server->on(DELETE_FACE_URL "*", HTTP_DELETE, handleDelete);
+	server->on("/face_color", HTTP_POST, handleFaceColor);
 	server->serveStatic("/assets", LittleFS, "/assets");
 	
 #ifdef OTA

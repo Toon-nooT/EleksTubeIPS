@@ -7,6 +7,8 @@
  * Previews are made when an item scrolls into view, one set at a time, and kept until that set is
  * uploaded again. A request the clock turns away (busy unpacking, see maxAppSends) is retried.
  * Browsers without DecompressionStream show the plain list, as before.
+ *
+ * A clock face shows in the colour saved for it on the Files page, see facecolor.js.
  */
 (function () {
 	if (window.FaceThumbnails || !window.FacePack || !window.FacePack.supported) {
@@ -44,7 +46,7 @@
 	}
 
 	// Tiles side by side on black, each scaled to the same height, like the displays next to each other
-	function compose(images) {
+	function compose(images, color) {
 		var scaled = images.map(function (img) {
 			var h = img.height ? HEIGHT : 0;
 			return { img: img, w: img.height ? Math.round(img.width * HEIGHT / img.height) : 0, h: h };
@@ -61,21 +63,28 @@
 			ctx.drawImage(s.img, x, GAP, s.w, s.h);
 			x += s.w + GAP;
 		});
+		if (color && window.FaceColor) {
+			var pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+			window.FaceColor.recolor(pixels.data, color[0], color[1]);
+			ctx.putImageData(pixels, 0, 0);
+		}
 		return canvas.toDataURL('image/png');
 	}
 
-	function build(url, fileSet, attempt) {
+	function build(url, fileSet, color, attempt) {
 		return window.FacePack.load(url).then(function (images) {
 			var names = pick(fileSet, images);
 			if (names.length === 0) {
 				return null;
 			}
-			return Promise.all(names.map(function (n) { return decode(images.get(n)); })).then(compose);
+			return Promise.all(names.map(function (n) { return decode(images.get(n)); })).then(function (decoded) {
+				return compose(decoded, color);
+			});
 		}).catch(function (err) {
 			// 503: the clock is busy, e.g. unpacking a face. Wait a little and ask again.
 			if (attempt < 3 && (!err.status || err.status === 503)) {
 				return new Promise(function (r) { setTimeout(r, 1000 * (attempt + 1)); }).then(function () {
-					return build(url, fileSet, attempt + 1);
+					return build(url, fileSet, color, attempt + 1);
 				});
 			}
 			throw err;
@@ -84,17 +93,19 @@
 		});
 	}
 
-	function preview(url, fileSet) {
-		if (!previews[url]) {
-			previews[url] = new Promise(function (resolve, reject) {
+	// color is [hue, strength] or null
+	function preview(url, fileSet, color) {
+		var key = url + (color ? '#' + color.join(',') : '');
+		if (!previews[key]) {
+			previews[key] = new Promise(function (resolve, reject) {
 				queue.push(function () {
-					return build(url, fileSet, 0).then(resolve, reject);
+					return build(url, fileSet, color, 0).then(resolve, reject);
 				});
 				next();
 			});
-			previews[url].catch(function () { delete previews[url]; });
+			previews[key].catch(function () { delete previews[key]; });
 		}
-		return previews[url];
+		return previews[key];
 	}
 
 	// One set at a time: the clock serves files from one task and has little memory to spare
@@ -116,12 +127,20 @@
 	function decorate(li, fileSet) {
 		var $li = $(li);
 		var file = ($li.find('a').last().attr('onclick') || '').match(/showDeletePopup\('([^']+)'\)/);
-		if (!file || $li.data('thumb-for') === fileSet + '/' + file[1]) {
+		var face = ($li.find('a').first().attr('onclick') || '').match(/setFace\('([^']+)'\)/);
+		var color = (fileSet === 'faces' && face && window.FaceColor && window.FaceColor.colorOf) ? window.FaceColor.colorOf(face[1]) : null;
+		var thumbFor = file && fileSet + '/' + file[1] + (color ? '#' + color.join(',') : '');
+		if (!file || $li.data('thumb-for') === thumbFor) {
 			return;
 		}
-		$li.data('thumb-for', fileSet + '/' + file[1]);
+		var hadThumb = $li.data('thumb-for') !== undefined;
+		$li.data('thumb-for', thumbFor);
+		$li.find('.face-thumb').remove();	// The colour changed
 		var url = '/ips/' + fileSet + '/' + encodeURIComponent(file[1]);
 		var $img = $('<img class="face-thumb" alt="">');
+		if (hadThumb) {
+			$img.addClass('face-thumb-instant');	// Replaced, so don't fold it away and back
+		}
 		$li.find('a').first().append($img);
 
 		var observer = new IntersectionObserver(function (entries) {
@@ -130,7 +149,7 @@
 			}
 			observer.disconnect();
 			$li.addClass('face-thumb-loading');
-			preview(url, fileSet).then(function (dataUrl) {
+			preview(url, fileSet, color).then(function (dataUrl) {
 				if (dataUrl) {
 					$img.attr('src', dataUrl).addClass('face-thumb-ready');
 				} else {
@@ -145,8 +164,18 @@
 		observer.observe(li);
 	}
 
+	var colorsReady = false;
+
 	function decorateAll() {
 		var fileSet = currentFileSet();
+		// Faces show in their saved colours, so wait for those rather than make every preview twice
+		if (fileSet === 'faces' && !colorsReady && window.FaceColor && window.FaceColor.ready) {
+			window.FaceColor.ready().then(function () {
+				colorsReady = true;
+				decorateAll();
+			});
+			return;
+		}
 		$('#face_files > li').each(function () { decorate(this, fileSet); });
 	}
 
@@ -167,11 +196,17 @@
 			var input = document.getElementById('face_file');
 			var name = input && input.files && input.files[0] && input.files[0].name;
 			if (name) {
-				delete previews['/ips/' + currentFileSet() + '/' + encodeURIComponent(name)];
+				var url = '/ips/' + currentFileSet() + '/' + encodeURIComponent(name);
+				Object.keys(previews).forEach(function (key) {
+					if (key === url || key.indexOf(url + '#') === 0) {
+						delete previews[key];
+					}
+				});
 				// The clock may have sent the new list before this reply, so redo that item too
 				$('#face_files > li').each(function () {
 					var $li = $(this);
-					if ($li.data('thumb-for') === currentFileSet() + '/' + name) {
+					var thumbFor = $li.data('thumb-for');
+					if (thumbFor === currentFileSet() + '/' + name || String(thumbFor).indexOf(currentFileSet() + '/' + name + '#') === 0) {
 						$li.removeData('thumb-for').find('.face-thumb').remove();
 					}
 				});
