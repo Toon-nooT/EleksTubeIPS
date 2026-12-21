@@ -667,9 +667,47 @@ void TFTs::setShowDigits(byte show) {
 
 void TFTs::setDimming(uint8_t dimming) {
   if (dimming != this->dimming) {
-    SET_DIMMING(dimming);
+    if (!fadedOut) {   // Otherwise fadeIn() sets it
+      SET_DIMMING(dimming);
+    }
     this->dimming = dimming;
   }
+}
+
+void TFTs::fadeOut() {
+  bool requested = fadeRequested;
+  fadeRequested = false;
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+  if (requested && enabled && !fadedOut && fadeMs > 0) {
+    rampBacklight(false);
+    fadedOut = true;
+  }
+#endif
+}
+
+void TFTs::fadeIn() {
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+  if (fadedOut) {
+    fadedOut = false;
+    if (enabled) {
+      rampBacklight(true);
+    }
+  }
+#endif
+}
+
+// Between off and the brightness over fadeMs, in steps of about 15 ms. Squared, as the eye sees
+// a change at low brightness much more than one at high.
+void TFTs::rampBacklight(bool up) {
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+  uint16_t steps = fadeMs / 15 > 0 ? fadeMs / 15 : 1;
+  for (uint16_t i = 1; i <= steps; i++) {
+    uint32_t x = up ? i : steps - i;    // 0 to steps, of the brightness
+    uint8_t level = dimming * x * x / (steps * steps);
+    SET_DIMMING(level);
+    delay(fadeMs / steps);
+  }
+#endif
 }
 
 void TFTs::invalidateAllDigits() {
@@ -711,7 +749,9 @@ void TFTs::begin(fs::FS& fs) {
 void TFTs::enableAllDisplays() {
   chip_select.setAll();
   writecommand(0x29); // Display ON
-  TFT_BACKLIGHT_ON;
+  if (!fadedOut) {   // Otherwise fadeIn() turns it on, once the new pictures are drawn
+    TFT_BACKLIGHT_ON;
+  }
   enabled = true;
 }
 

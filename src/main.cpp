@@ -427,6 +427,19 @@ IRAMPtrArray<BaseConfigItem*> faceCycleSet {
 
 CompositeConfigItem faceCycleConfig("face_rotation", 0, faceCycleSet);
 
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+// Settings added after 2.2.1, only on clocks that dim with the backlight: a new picture on all displays
+// fades out and in through black, taking this many tenths of a second each way, 0 = off. See TFTs::fadeOut().
+ByteConfigItem imageFade("image_fade", 0);
+
+IRAMPtrArray<BaseConfigItem*> imageFadeSet {
+	&imageFade,
+	0
+};
+
+CompositeConfigItem imageFadeConfig("fade", 0, imageFadeSet);
+#endif
+
 // All configurations
 IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&globalConfig,
@@ -446,6 +459,9 @@ IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&buttonConfig,
 #endif
 	&faceCycleConfig,
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+	&imageFadeConfig,
+#endif
 	0
 };
 
@@ -553,6 +569,7 @@ unsigned long lastDisplayChange = 0;
 
 void onDisplayChanged(ConfigItem<int> &item) {
 	lastDisplayChange = millis();	// However it changed, show it for a whole cycle
+	tfts->requestFade();
 	tfts->invalidateAllDigits();
 
 	weather->redraw();
@@ -924,12 +941,19 @@ void updateDisplays() {
 			broadcastUpdate(*slidesSet);
 			broadcastFSChange();
 			*oldSlidesSet = slidesSet->value;
+			tfts->requestFade();
 			tfts->claim();
 			tfts->invalidateAllDigits();
 			tfts->release();
 		}
 		weather->checkIconPack();
 		ipsClock->checkIconPack();
+
+		// A new picture fades in: out now, and in once it's drawn, see clockTaskFn()
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+		tfts->setFadeTime(imageFade.value * 100);
+#endif
+		tfts->fadeOut();
 
 		switch (IPSClock::getTimeOrDate().value) {
 			case IPSClock::WEATHER:
@@ -1136,6 +1160,7 @@ void clockTaskFn(void *pArg) {
 		if (xSemaphoreTake(memMutex, 0) == pdTRUE) {
 			DIAG_AT(CLOCK, "displays");
 			updateDisplays();
+			tfts->fadeIn();		// If updateDisplays() faded out for a new picture, now it's drawn
 			xSemaphoreGive(memMutex);
 		}
 
@@ -2158,6 +2183,9 @@ String clockCallback() {
 	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON() + ",\"face_cycle\":" + faceCycle.toJSON()
 #ifdef ONE_BUTTON
 		+ ",\"button_click\":" + buttonClick.toJSON() + ",\"button_hold\":" + buttonHold.toJSON()
+#endif
+#ifdef DIM_WITH_TFT_BACKLIGHT_PIN
+		+ ",\"image_fade\":" + imageFade.toJSON()
 #endif
 		;
 }

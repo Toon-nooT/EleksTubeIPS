@@ -193,6 +193,7 @@ void Weather::checkIconPack() {
 		broadcastUpdate(getIconPack());
         broadcastFSChange();
         oldIcons = getIconPack();
+        tfts->requestFade();
         tfts->claim();
         tfts->invalidateAllDigits();
         tfts->release();

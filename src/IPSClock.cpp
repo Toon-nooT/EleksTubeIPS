@@ -101,6 +101,7 @@ void IPSClock::checkIconPack() {
         broadcastUpdate(getClockFace());
         broadcastFSChange();
         oldClockFace = getClockFace();
+        tfts->requestFade();
         tfts->claim();
         tfts->invalidateAllDigits();
         tfts->release();
