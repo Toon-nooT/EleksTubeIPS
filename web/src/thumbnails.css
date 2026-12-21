@@ -1,0 +1,33 @@
+/* Previews on the Files page, see thumbnails.js */
+#face_files .face-thumb {
+    display: block;
+    height: 0;
+    max-width: 100%;
+    margin-top: 0;
+    border-radius: 4px;
+    opacity: 0;
+    transition: opacity .2s, height .2s, margin-top .2s;
+}
+
+#face_files .face-thumb.face-thumb-ready {
+    height: 66px;	/* Half the canvas height, so it stays sharp on high-density screens */
+    width: auto;
+    margin-top: .5em;
+    opacity: 1;
+}
+
+/* A hint that something is coming, without moving the list around */
+#face_files li.face-thumb-loading > a:first-child::before {
+    content: "";
+    position: absolute;
+    left: 1em; right: 3.5em; bottom: .35em;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, currentColor, transparent);
+    opacity: .35;
+    animation: face-thumb-pulse 1s linear infinite;
+}
+
+@keyframes face-thumb-pulse {
+    from { transform: translateX(-30%); }
+    to { transform: translateX(30%); }
+}
