@@ -43,6 +43,8 @@
 #include "mqttBroker.h"
 #include "IRAMPtrArray.h"
 #include "Uptime.h"
+#include <vector>
+#include <algorithm>
 #include "TLSArena.h"
 #include "WiFiWatchdog.h"
 
@@ -394,6 +396,16 @@ CompositeConfigItem passwordConfig("passwords", 0, passwordSet);
 // Settings added after 2.1.16. Number of LEDs.
 IntConfigItem ledCount("led_count", NUM_LEDS);
 
+// Settings added after 2.2.1: a new clock face every so many minutes, 0 = off. See rotateClockFaces().
+IntConfigItem faceCycle("face_cycle", 0);
+
+IRAMPtrArray<BaseConfigItem*> faceCycleSet {
+	&faceCycle,
+	0
+};
+
+CompositeConfigItem faceCycleConfig("face_rotation", 0, faceCycleSet);
+
 // All configurations
 IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&globalConfig,
@@ -409,6 +421,7 @@ IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&accessPointConfig,
 	&passwordConfig,
 	&Backlights::getLEDCount(),
+	&faceCycleConfig,
 	0
 };
 
@@ -532,6 +545,58 @@ void cycleDisplays() {
 	}
 	broadcastUpdate(display);
 	display.notify();
+}
+
+// Every face_cycle minutes the next clock face, going through them in name order. Worked out from the
+// time rather than counted, so after a restart the clock shows the face the schedule says, and every
+// clock with the same faces shows the same one. A face chosen by hand stays until the next change.
+// Scheduled faces aren't saved, so the flash isn't written each time.
+void rotateClockFaces() {
+	static unsigned long lastChecked = 0;
+	static long lastPeriod = -1;
+
+	if (millis() - lastChecked < 1000) {
+		return;
+	}
+	lastChecked = millis();
+
+#ifndef NO_RTC
+	bool timeKnown = timeSync->initialized() || rtcTimeSync->initialized();
+#else
+	bool timeKnown = timeSync->initialized();
+#endif
+	if (faceCycle.value <= 0 || !timeKnown) {
+		lastPeriod = -1;	// So turning it on changes the face straight away
+		return;
+	}
+
+	long period = time(nullptr) / (faceCycle.value * 60L);
+	if (period == lastPeriod) {
+		return;
+	}
+	lastPeriod = period;
+
+	// LittleFS lists a directory in no particular order
+	const String postfix(".tar.gz");
+	const String dirName("/ips/faces");
+	std::vector<String> faces;
+	fs::File dir = LittleFS.open(dirName);
+	String name = dir.getNextFileName();
+	while (name.length() > 0) {
+		if (name.endsWith(postfix)) {
+			faces.push_back(name.substring(dirName.length() + 1, name.length() - postfix.length()));
+		}
+		name = dir.getNextFileName();
+	}
+	dir.close();
+
+	if (faces.size() > 0) {
+		std::sort(faces.begin(), faces.end());
+		const String &face = faces[period % faces.size()];
+		if (face != IPSClock::getClockFace().value) {
+			ipsClock->showClockFace(face);	// checkIconPack() unpacks it, if it has to
+		}
+	}
 }
 
 void onBrightnessChanged(ConfigItem<byte> &item) {
@@ -938,6 +1003,7 @@ void clockTaskFn(void *pArg) {
 
 		uptime.loop();
 		ipsClock->updateSchedule();
+		rotateClockFaces();
 		showAccessPoint();
 		showRTCBattery();
 		readButtons();
@@ -1963,7 +2029,7 @@ void redrawMenu() {
 
 // The display cycle is shown on the clock page, but stored apart from the other clock settings
 String clockCallback() {
-	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON();
+	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON() + ",\"face_cycle\":" + faceCycle.toJSON();
 }
 
 // The MQTT page is sent everything but the password, and only whether there is one

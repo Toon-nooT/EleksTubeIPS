@@ -31,6 +31,29 @@
 			<div class="clearFloats"></div>
 			<label for="display_cycle">Cycle Time, Date, Weather <span class="unit">(seconds each, 0 = off)</span></label>
 			<input onchange="throttleElementChange(this, 100)" type="range" data-highlight="true" name="display_cycle" id="display_cycle" min="0" max="240" value="0">
+			<div id="face_cycle_container" style="display: none;">
+				<div class="clearFloats"></div>
+				<div class="dispInlineLabel">
+					<label for="face_cycle_group">Rotate Clock Faces</label>
+				</div>
+				<div class="dispInline">
+					<fieldset data-role="controlgroup" data-type="horizontal" data-mini="true" id="face_cycle_group">
+						<input onchange="elementChange(this)" type="radio" name="face_cycle" id="face_cycle_0" value="0">
+						<label for="face_cycle_0">Off</label>
+						<input onchange="elementChange(this)" type="radio" name="face_cycle" id="face_cycle_15" value="15">
+						<label for="face_cycle_15">15 min</label>
+						<input onchange="elementChange(this)" type="radio" name="face_cycle" id="face_cycle_60" value="60">
+						<label for="face_cycle_60">1 h</label>
+						<input onchange="elementChange(this)" type="radio" name="face_cycle" id="face_cycle_360" value="360">
+						<label for="face_cycle_360">6 h</label>
+						<input onchange="elementChange(this)" type="radio" name="face_cycle" id="face_cycle_1440" value="1440">
+						<label for="face_cycle_1440">24 h</label>
+					</fieldset>
+				</div>
+				<div class="clearFloats"></div>
+				<p class="hint">A new clock face every so often, going through them in name order. One you choose stays
+				until the next change. Going back to the face before is instant; any other takes a few seconds to unpack.</p>
+			</div>
 			<div id="time_container" style="display: none;">
 				<div class="clearFloats"></div>
 				<div class="dispInlineLabel">

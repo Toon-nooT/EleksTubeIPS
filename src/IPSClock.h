@@ -58,6 +58,7 @@ public:
     void loop();
     void checkIconPack();
     void reloadClockFace() { reloadFace = true; }   // Unpack the clock face again, e.g. after it was replaced
+    void showClockFace(const String &face) { getClockFace() = face; saveFace = false; }  // Until the next change, without saving it, for the face_cycle schedule
     void setTimeSync(TimeSync *pTimeSync) { this->pTimeSync = pTimeSync; }
     void setImageUnpacker(ImageUnpacker *imageUnpacker) { this->imageUnpacker = imageUnpacker; }
 
@@ -76,6 +77,7 @@ private:
     bool scheduledOn = true;
     String oldClockFace;
     bool reloadFace = false;
+    bool saveFace = true;
 	TimeSync *pTimeSync = 0;
     ImageUnpacker *imageUnpacker;
     unsigned long onOverride = 0;
