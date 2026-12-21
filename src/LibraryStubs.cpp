@@ -42,10 +42,24 @@ extern "C" {
 	/*
 	 * Writing a core dump to the coredump partition when the clock crashes, 12 KB, and 5.7 KB of memory
 	 * while it runs. Nothing reads one back, and the crash and backtrace are still printed on the serial port.
+	 * With DIAGNOSTICS something does (Diagnostics.cpp), so the real ones run.
 	 */
+#ifdef DIAGNOSTICS
+	void __real_esp_core_dump_init(void);
+	void __real_esp_core_dump_to_flash(panic_info_t *info);
+
+	void __wrap_esp_core_dump_init(void) {
+		__real_esp_core_dump_init();
+	}
+
+	void __wrap_esp_core_dump_to_flash(panic_info_t *info) {
+		__real_esp_core_dump_to_flash(info);
+	}
+#else
 	void __wrap_esp_core_dump_init(void) {
 	}
 
 	void __wrap_esp_core_dump_to_flash(panic_info_t *) {
 	}
+#endif
 }

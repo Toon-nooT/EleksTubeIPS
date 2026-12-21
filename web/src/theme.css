@@ -237,7 +237,7 @@ html body .ui-page .ui-header .ui-btn.ui-icon-info {
 
 /* Cards */
 
-html body .ui-content > form, html body #clock-info {
+html body .ui-content > form, html body #clock-info, html body #diag-info {
 	background: var(--surface);
 	border: 1px solid var(--line);
 	border-radius: var(--radius);
@@ -818,7 +818,7 @@ html body .ui-popup-screen.in {
 
 /* The Info page */
 
-html body #clock-info {
+html body #clock-info, html body #diag-info {
 	width: 100%;
 	padding: 0;
 	border-collapse: separate;
@@ -826,31 +826,31 @@ html body #clock-info {
 	overflow: hidden;
 }
 
-html body #clock-info thead {
+html body #clock-info thead, html body #diag-info thead {
 	display: none;
 }
 
-html body #clock-info th, html body #clock-info td {
+html body #clock-info th, html body #clock-info td, html body #diag-info th, html body #diag-info td {
 	padding: .7em 1.1em;
 	background: transparent !important;
 	border-bottom: 1px solid var(--line);
 	font-size: .93em;
 }
 
-html body #clock-info tbody th {
+html body #clock-info tbody th, html body #diag-info tbody th {
 	color: var(--muted);
 	font-weight: 500;
 	text-align: left;
 	white-space: nowrap;
 }
 
-html body #clock-info tbody td {
+html body #clock-info tbody td, html body #diag-info tbody td {
 	color: var(--text);
 	font-variant-numeric: tabular-nums;
 	word-break: break-word;
 }
 
-html body #clock-info tbody tr:last-child > * {
+html body #clock-info tbody tr:last-child > *, html body #diag-info tbody tr:last-child > * {
 	border-bottom: 0;
 }
 
