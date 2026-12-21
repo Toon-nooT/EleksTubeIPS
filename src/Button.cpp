@@ -38,10 +38,6 @@ void Button::dispatchEvent(Event evt) {
 	}
 }
 
-bool Button::clicked() {
-	return Button::getEvent() == Event::button_clicked;
-}
-
 Button::Event Button::getEvent() {
 	// A click means that the button needs to be released within say 0.5s of being pushed,
 	// otherwise it is a press. Problem with this algorithm is that this method needs
@@ -71,7 +67,14 @@ Button::Event Button::getEvent() {
 		if (!nowPressed) {
 			// Button went up, was it a click or not?
 			wasPressed = false;
-			if (now - clickTime > 500) {
+			if (holdMs > 0 && now - clickTime > 500) {
+				// The hold ladder: a long press counts when it's let go, unless it became a hold
+				if (!wasLongPress) {
+					wasLongPress = true;
+					dispatchEvent(Event::long_press);
+					return Event::long_press;
+				}
+			} else if (now - clickTime > 500) {
 				// Too long
 				if (!wasLongPress) {
 					wasLongPress = true;
@@ -85,7 +88,13 @@ Button::Event Button::getEvent() {
 			}
 		} else {
 			// Button is still down
-			if (now - clickTime > 500 && !wasLongPress) {
+			if (holdMs > 0) {
+				if (now - clickTime > holdMs && !wasLongPress) {
+					wasLongPress = true;
+					dispatchEvent(Event::hold);
+					return Event::hold;
+				}
+			} else if (now - clickTime > 500 && !wasLongPress) {
 				// Too long
 				wasLongPress = true;
 				dispatchEvent(Event::long_press);
