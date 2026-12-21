@@ -567,6 +567,55 @@ void TFTs::animateRain() {
   }
 }
 
+// Whether the status, if there is one, is on this display
+bool TFTs::hasStatusOn(uint8_t digit) {
+  if (!statusSet || statusSprite == NULL || !statusSprite->created()) {
+    return false;
+  }
+  if (statusCount == 0) {
+    return true;  // The same on all of them
+  }
+  for (uint8_t n = 0; n < statusCount; n++) {
+    if (displaysFromLeft[n] == digit) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void TFTs::animateSnow() {
+  static const uint8_t displays[SnowAnimation::DISPLAYS] = { HOURS_TENS, HOURS_ONES, MINUTES_TENS, MINUTES_ONES, SECONDS_TENS, SECONDS_ONES };
+  static SnowAnimation *animator = NULL;
+
+  if (animator == NULL) {
+    animator = new SnowAnimation();
+    animator->init(this, &chip_select, displays);
+  }
+
+  if (animator->loop()) {
+    claim();
+#ifdef USE_DMA
+    while(dmaBusy()) {
+      delay(1);
+    }
+#endif
+    uint8_t saved = chip_select.getDigitMap();
+
+    // Not over a status: snow there would cover it until it's drawn again, which flickers
+    int16_t bottom[SnowAnimation::DISPLAYS];
+    for (uint8_t d = 0; d < SnowAnimation::DISPLAYS; d++) {
+      bottom[d] = hasStatusOn(displays[d]) ? height() - statusSprite->height() : height();
+    }
+
+    if (animator->animate(dimming, bottom)) {
+      drawStatusEverywhere();
+    }
+
+    chip_select.setDigitMap(saved, true);
+    release();
+  }
+}
+
 // Pushes a frame of rain to every display, except where a status is on the displays that show one.
 // Rain there would cover the status until drawStatusEverywhere() draws it again, which flickers, and
 // more so on the displays it draws last. Call it with every display selected.

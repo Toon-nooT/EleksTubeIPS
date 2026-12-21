@@ -7,7 +7,8 @@ class ScreenSaver {
 public:
 	enum Mode {
 		BLANK = 0,
-		MATRIX = 1
+		MATRIX = 1,
+		SNOW = 2
 	};
 
 	ScreenSaver() : resetTime(0), changeCallback([](bool) {}) {

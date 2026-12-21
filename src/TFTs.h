@@ -7,6 +7,7 @@
 #include <TFT_eSPI.h>
 #include "ChipSelect.h"
 #include "DigitalRainAnimation.h"
+#include "SnowAnimation.h"
 
 #define TFT_PWM_CHANNEL 0
 #define TFT_PWM_FREQ 20000   // PWM frequency for TFT dimming (Hz)
@@ -74,6 +75,7 @@ public:
   StaticSprite& getSprite();
 
   void animateRain();
+  void animateSnow();
 
   void setImageJustification(image_justification_t value) { imageJustification = value; }
   void setBox(uint16_t w, uint16_t h) { boxWidth = w; boxHeight = h; }
@@ -106,6 +108,7 @@ public:
   void setMonochromeColor(int color);
 
 private:
+  bool hasStatusOn(uint8_t digit);
   static SemaphoreHandle_t tftMutex;
 
   TFT_eSprite& getStatusSprite(int16_t height);
