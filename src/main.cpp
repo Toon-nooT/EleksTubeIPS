@@ -122,6 +122,10 @@ ScreenSaver *screenSaver;
 #define BUTTON_MENU_PINS
 #endif
 
+#if defined(BUTTON_POWER_PIN) && !defined(BUTTON_MENU_PINS)
+#define ONE_BUTTON	// What its click and hold do are settings, see onButtonEvent()
+#endif
+
 #ifdef BUTTON_MENU_PINS
 GPIOButton *modeButton;	// open == high, closed == low
 GPIOButton *rightButton;	// open == high, closed == low
@@ -394,6 +398,22 @@ CompositeConfigItem passwordConfig("passwords", 0, passwordSet);
 // Settings added after 2.1.16. Number of LEDs.
 IntConfigItem ledCount("led_count", NUM_LEDS);
 
+#ifdef ONE_BUTTON
+// Settings added after 2.2.1, only on clocks with one button: what a click and a hold do
+enum ButtonAction { NEXT_DISPLAY = 0, NEXT_FACE = 1, BRIGHTNESS_STEP = 2, START_SCREEN_SAVER = 3 };
+ByteConfigItem buttonClick("button_click", NEXT_DISPLAY);	// A ButtonAction
+ByteConfigItem buttonHold("button_hold", 0);	// 0: no hold, long press is on/off as soon as it's down 0.5 s. Otherwise a ButtonAction + 1
+#define BUTTON_HOLD_MS 1500
+
+IRAMPtrArray<BaseConfigItem*> buttonSet {
+	&buttonClick,
+	&buttonHold,
+	0
+};
+
+CompositeConfigItem buttonConfig("button", 0, buttonSet);
+#endif
+
 // All configurations
 IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&globalConfig,
@@ -409,6 +429,9 @@ IRAMPtrArray<BaseConfigItem*> configSetRoot {
 	&accessPointConfig,
 	&passwordConfig,
 	&Backlights::getLEDCount(),
+#ifdef ONE_BUTTON
+	&buttonConfig,
+#endif
 	0
 };
 
@@ -545,6 +568,76 @@ void onWeatherColorChanged(ConfigItem<T> &item) {
 
 bool menuDrawn = false;
 
+#ifdef ONE_BUTTON
+// The next clock face in name order, after the one in use, going round. LittleFS lists a directory in
+// no particular order, so look for the smallest name after it, and the smallest of all for going round.
+static String nextClockFace(const String &current) {
+	const String postfix(".tar.gz");
+	const String dirName("/ips/faces");
+	String next, first;
+
+	fs::File dir = LittleFS.open(dirName);
+	String name = dir.getNextFileName();
+	while (name.length() > 0) {
+		if (name.endsWith(postfix)) {
+			String face = name.substring(dirName.length() + 1, name.length() - postfix.length());
+			if (first.length() == 0 || face < first) first = face;
+			if (face > current && (next.length() == 0 || face < next)) next = face;
+		}
+		name = dir.getNextFileName();
+	}
+	dir.close();
+
+	return next.length() > 0 ? next : first;
+}
+
+static void doButtonAction(uint8_t action) {
+	switch (action) {
+	case NEXT_FACE: {
+		// Only the name changes here. The set is unpacked when the displays are next drawn, and
+		// clicks that come in while that takes go on from this name, so several quick clicks cost
+		// one unpack, not one each, see updateDisplays()
+		String next = nextClockFace(IPSClock::getClockFace().value);
+		if (next.length() > 0 && next != IPSClock::getClockFace().value) {
+			IPSClock::getClockFace().fromString(next);
+		}
+		break;
+	}
+	case BRIGHTNESS_STEP: {
+		// Down a step, then back to full. The web UI's slider goes down to 10.
+		static const uint8_t steps[] = { 255, 160, 80, 30 };
+		ByteConfigItem &brightness = IPSClock::getBrightnessConfig();
+		uint8_t next = steps[0];
+		for (uint8_t step : steps) {
+			if (step < brightness.value) {
+				next = step;
+				break;
+			}
+		}
+		brightness.value = next;
+		brightness.put();
+		broadcastUpdate(brightness);
+		brightness.notify();
+		break;
+	}
+	case START_SCREEN_SAVER:
+		screenSaver->start();
+		break;
+	case NEXT_DISPLAY:
+	default: {
+		IntConfigItem &dateOrTime = IPSClock::getTimeOrDate();
+
+		dateOrTime.value = (dateOrTime.value + 1) % 4;
+		dateOrTime.put();
+		broadcastUpdate(dateOrTime);
+		dateOrTime.notify();
+		tfts->invalidateAllDigits();
+		break;
+	}
+	}
+}
+#endif
+
 void onButtonEvent(const Button *button, Button::Event evt) {
 	// Any event will reset the screensaver timer, which will turn it off if it was visible
 	bool screenSaverWasOn = screenSaver->reset();
@@ -566,6 +659,16 @@ void onButtonEvent(const Button *button, Button::Event evt) {
 		ipsClock->setOnOverride();
 		return;
 	}
+
+#ifdef ONE_BUTTON
+	if (button == powerButton && evt == Button::hold) {
+		// Only with the hold ladder, see readButtons()
+		if (buttonHold.value > 0) {
+			doButtonAction(buttonHold.value - 1);
+		}
+		return;
+	}
+#endif
 #endif
 	// Now we know the clock is on so we can do more interactive stuff...
 
@@ -625,14 +728,9 @@ void onButtonEvent(const Button *button, Button::Event evt) {
 			screenSaver->start();
 		}
 #else
-		// If we only have the power button, it is more useful to cycle through the display modes
-		IntConfigItem &dateOrTime = IPSClock::getTimeOrDate();
-
-		dateOrTime.value = (dateOrTime.value + 1) % 4;
-		dateOrTime.put();
-		broadcastUpdate(dateOrTime);
-		dateOrTime.notify();
-		tfts->invalidateAllDigits();
+		// If we only have the power button, a click does what the button_click setting says. By
+		// default it cycles through the display modes, which is more useful than the screen saver.
+		doButtonAction(buttonClick.value);
 #endif
 	}
 #endif
@@ -661,6 +759,9 @@ void readButtons() {
 	modeButton->getEvent();
 #endif
 #ifdef BUTTON_POWER_PIN
+#ifdef ONE_BUTTON
+	powerButton->setHoldTime(buttonHold.value > 0 ? BUTTON_HOLD_MS : 0);
+#endif
 	powerButton->getEvent();
 #endif
 }
@@ -1956,7 +2057,11 @@ void redrawMenu() {
 
 // The display cycle is shown on the clock page, but stored apart from the other clock settings
 String clockCallback() {
-	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON();
+	return "\"display_cycle\":" + IPSClock::getDisplayCycle().toJSON()
+#ifdef ONE_BUTTON
+		+ ",\"button_click\":" + buttonClick.toJSON() + ",\"button_hold\":" + buttonHold.toJSON()
+#endif
+		;
 }
 
 // The MQTT page is sent everything but the password, and only whether there is one
