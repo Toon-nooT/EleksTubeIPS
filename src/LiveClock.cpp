@@ -51,6 +51,9 @@ static const Look looks[LiveClock::STYLES] = {
 	// See setBalloonColors()
 	{ "balloon", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 },
 		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
+	// The dark in the tube, unlit wire, and neon from its edge to the wire itself
+	{ "nixie", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 16, 15, 9, 8 }, { 40, 62, 22, 8 }, { 84, 136, 38, 6 },
+		{ 140, 222, 74, 8 }, { 190, 255, 122, 24 }, { 226, 255, 176, 76 }, { 255, 255, 230, 172 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -113,6 +116,9 @@ void LiveClock::begin(Style style, uint8_t *buffer, uint32_t seed) {
 	for (Mote &m : motes) {
 		newMote(m, true);
 	}
+	if (style == NIXIE) {
+		beginNixie();
+	}
 	resetColors();
 	useColors();
 	bufferLost();
@@ -143,6 +149,10 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 		flipFrom[display] = shapes[display];
 		flip[display] = flipFrom[display] == NONE ? FLIP_FRAMES : 0;
 	}
+	if (style == NIXIE) {
+		flipFrom[display] = shapes[display];
+		flip[display] = flipFrom[display] == NONE || flipFrom[display] == ' ' ? NIXIE_OUT : 0;
+	}
 	if (style == BALLOON) {
 		flipFrom[display] = shapes[display];
 		flip[display] = flipFrom[display] == NONE || flipFrom[display] == ' ' ? POP_ENTERS : 0;
@@ -155,7 +165,7 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 	}
 	shapes[display] = glyph;
 	masked[display] = false;
-	morph[display] = style == BALLOON ? POP_FRAMES : MORPH_FRAMES;
+	morph[display] = style == BALLOON ? POP_FRAMES : style == NIXIE ? NIXIE_FRAMES : MORPH_FRAMES;
 
 	// Blown apart, then they find their new places
 	for (Particle &p : particles[display]) {
@@ -1249,6 +1259,187 @@ void LiveClock::renderBalloon(uint8_t d, int16_t bottom, Push push, void *contex
 	}
 }
 
+void LiveClock::beginNixie() {
+	// Bright on the wire, a narrow glow around it and a wide faint one
+	int32_t narrow = 150 << 8, wide = 84 << 8;
+	for (uint16_t i = 0; i < 256; i++) {
+		int32_t v = (narrow + wide) >> 8;
+		if (i > 6) {
+			narrow -= narrow / 11;
+			wide -= wide / 32;
+		}
+		v += i < 6 ? 60 : i < 10 ? 60 - (i - 6) * 15 : 0;
+		glow[i] = i > 104 ? 0 : v > 255 ? 255 : v < 2 ? 0 : v;
+	}
+	// A honeycomb: its lines are as far from one middle as from the next
+	for (int16_t y = 0; y < 18; y++) {
+		for (int16_t x = 0; x < 10; x++) {
+			int32_t a = 1 << 20, b = 1 << 20;
+			for (int8_t j = -1; j < 4; j++) {
+				for (int8_t i = -1; i < 3; i++) {
+					int32_t dx = x * 2 - (i * 20 + (j & 1 ? 10 : 0)), dy = y * 2 - j * 18, away = dx * dx + dy * dy;
+					if (away < a) {
+						b = a;
+						a = away;
+					} else if (away < b) {
+						b = away;
+					}
+				}
+			}
+			mesh[y][x] = b - a < 30 ? 1 : 0;
+		}
+	}
+}
+
+// How far every cell is from the wire of a display's digit, and where the wires are of some that aren't lit
+void LiveClock::bendWire(uint8_t d) {
+	masked[d] = true;
+	uint8_t *wire = wireOf(d), *unlit = unlitOf(d);
+	for (int16_t i = 0; i < WIRE_CELLS; i++) {
+		wire[i] = 255;
+	}
+	for (int16_t i = 0; i < WIRE_CELLS / 4; i++) {
+		unlit[i] = 0;
+	}
+
+	char glyph = flip[d] < NIXIE_OUT ? flipFrom[d] : shapes[d];
+	const uint8_t (*points)[2] = livePoints(glyph);
+	for (uint8_t p = 0; points != nullptr && p < LIVE_POINTS; p++) {
+		uint8_t next = p + 1 < LIVE_POINTS ? p + 1 : p;
+		int16_t dx = points[next][0] - points[p][0], dy = points[next][1] - points[p][1];
+		if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) > 14) {
+			dx = dy = 0;
+		}
+		// Close to the wire from many points on it, further away from a few
+		for (uint8_t part = 0; part < 4; part++) {
+			int16_t x = points[p][0] * 4 + dx * part, y = points[p][1] * 4 + dy * part, reach = part == 0 ? 13 : 4;
+			int16_t column = x / 8, row = y / 8;
+			for (int16_t r = row - reach < 0 ? 0 : row - reach; r <= row + reach && r < WIRE_ROWS; r++) {
+				int32_t ry = r * 8 - y;
+				uint8_t *cell = wire + r * WIRE_COLUMNS;
+				for (int16_t c = column - reach < 0 ? 0 : column - reach; c <= column + reach && c < WIRE_COLUMNS; c++) {
+					int32_t rx = c * 8 - x, away = rx * rx + ry * ry;
+					if (away < (int32_t)cell[c] * cell[c]) {
+						cell[c] = root(away);
+					}
+				}
+			}
+		}
+	}
+
+	if (glyph == ':') {		// Its dots are rings: fill them
+		for (int16_t i = 0; i < WIRE_CELLS; i++) {
+			wire[i] = wire[i] == 255 ? 255 : wire[i] > 10 ? wire[i] - 10 : 0;
+		}
+	}
+
+	// The others of the stack, seen as thin dull wires
+	static const char stack[] = { '8', '3', '6', '0', '5', '2' };
+	for (uint8_t n = 0; n < 2; n++) {
+		char other = stack[(d + n * 2) % 6];
+		points = livePoints(other == glyph ? '4' : other);
+		for (uint8_t p = 0; p + 1 < LIVE_POINTS; p++) {
+			int16_t dx = points[p + 1][0] - points[p][0], dy = points[p + 1][1] - points[p][1];
+			if ((dx < 0 ? -dx : dx) + (dy < 0 ? -dy : dy) > 14) {
+				continue;
+			}
+			for (uint8_t part = 0; part < 4; part++) {
+				int16_t c = (points[p][0] * 4 + dx * part + n * 6 + 2) / 8, r = (points[p][1] * 4 + dy * part - n * 8 + 4) / 8;
+				int16_t i = r * WIRE_COLUMNS + c;
+				unlit[i >> 2] |= (n == 0 ? 2 : 1) << ((i & 3) * 2);
+			}
+		}
+	}
+}
+
+// How brightly the wire burns around a corner of the tiles. Slow waves run along it and across all tubes, so
+// that some parts are warming up while others cool down.
+uint8_t LiveClock::burning(uint8_t d, uint8_t column, uint8_t row) const {
+	uint8_t breath = (frame >> 1) + d * 73;
+	uint8_t rising = frame + (frame >> 2) - row * 23 + d * 41;
+	uint8_t drifting = (frame >> 1) + (frame >> 2) + column * 37 + row * 11 + d * 113;
+	int32_t v = wave(breath) * 3 + wave(rising) * 7 + wave(drifting) * 6;		// Up to 4096 either way
+	v = 206 + clarity / 5 + v * (150 - clarity) / (4096 * 2);		// 131 to 255, narrower if it has to be clear
+	v = v < 0 ? 0 : v > 255 ? 255 : v;
+	return v * burns[d] >> 8;
+}
+
+void LiveClock::renderNixie(uint8_t d, int16_t bottom, Push push, void *context) {
+	if (!masked[d]) {
+		bendWire(d);
+		stale[d] = true;
+	}
+	const uint8_t *wire = wireOf(d), *unlit = unlitOf(d);
+	uint8_t *corners = cornersOf(d);
+	bool all = stale[d], changed[CORNERS];
+	stale[d] = false;
+	for (uint8_t row = 0; row < 16; row++) {
+		for (uint8_t column = 0; column < 10; column++) {
+			uint8_t i = row * 10 + column, v = burning(d, column, row);
+			int16_t change = v - corners[i];
+			changed[i] = all || change > 3 || change < -3;
+			if (changed[i]) {
+				corners[i] = v;
+			}
+		}
+	}
+
+	uint16_t pixels[TILE_WIDE * TILE_HIGH];
+	for (uint8_t row = 0; row < 15 && row * TILE_HIGH < bottom; row++) {
+		for (uint8_t column = 0; column < 9; column++) {
+			uint8_t k = row * 10 + column;
+			if (!changed[k] && !changed[k + 1] && !changed[k + 10] && !changed[k + 11]) {
+				continue;
+			}
+			uint16_t *out = pixels;
+			bool lit = all;
+			for (int16_t j = 0; j < TILE_HIGH; j++) {
+				int16_t y = row * TILE_HIGH + j, r = y >> 1, below = (y & 1) && r + 1 < WIRE_ROWS ? WIRE_COLUMNS : 0;
+				int32_t left = corners[k] * (TILE_HIGH - j) + corners[k + 10] * j, right = corners[k + 1] * (TILE_HIGH - j) + corners[k + 11] * j;
+				int32_t burn = left * TILE_WIDE, more = right - left;		// 0 to 255 * 240
+
+				// The glass: its dome, and a base below
+				int16_t in = 7;
+				if (y < 52) {
+					int32_t up = 52 - y;
+					in = 67 - root(60 * 60 - up * up * 60 * 60 / (50 * 50) < 0 ? 0 : 60 * 60 - up * up * 60 * 60 / (50 * 50));
+				}
+				for (int16_t i = 0; i < TILE_WIDE; i++, burn += more) {
+					int16_t x = column * TILE_WIDE + i, c = x >> 1, beside = x & 1 && c + 1 < WIRE_COLUMNS ? 1 : 0;
+					int16_t edge = (x < 67 ? x : 134 - x) - in;		// How far inside the glass
+					const uint8_t *cell = wire + r * WIRE_COLUMNS + c;
+					uint8_t away = (cell[0] + cell[beside] + cell[below] + cell[below + beside] + 2) >> 2;
+					int32_t v = glow[away] * burn / (255 * TILE_WIDE * TILE_HIGH);
+					lit = lit || glow[away] > 0;
+					if (edge < 0 || y > 236) {
+						v = v / 6;		// Some of it falls on what's around the tube
+					} else {
+						int16_t at = r * WIRE_COLUMNS + c, at2 = at + beside + below;
+						uint8_t dull = (unlit[at >> 2] >> ((at & 3) * 2) & 3) + (unlit[at2 >> 2] >> ((at2 & 3) * 2) & 3);
+						int32_t behind = 9 + (y >> 5) + dull * (130 - clarity) / 26;
+						v = v > behind ? v + behind / 4 : behind + v / 2;
+						if (mesh[y % 18][x % 10] && away > 7) {
+							v = v * 11 >> 4;
+						}
+						if (y > 222) {		// The base: dark, with a rim that shines
+							v = y < 225 ? 34 + v / 3 : 10 + v / 5 + (x % 15 == 7 ? 14 : 0);
+						} else if (edge < 2) {
+							v += 26;
+						} else if (x < 67 ? edge > 5 && edge < 9 && y > 40 && y < 176 : edge > 6 && edge < 8 && y > 60 && y < 210) {
+							v += x < 67 ? 20 : 11;		// The room in the glass
+						}
+					}
+					*out++ = colors[v < 0 ? 0 : v > 255 ? 255 : v];
+				}
+			}
+			if (lit) {
+				int16_t y = row * TILE_HIGH, h = bottom - y < TILE_HIGH ? bottom - y : TILE_HIGH;
+				push(context, column * TILE_WIDE, y, TILE_WIDE, h, pixels);
+			}
+		}
+	}
+}
+
 void LiveClock::newMote(Mote &m, bool anywhere) {
 	const int16_t all = DISPLAYS * WIDTH;
 	m.phase = random(256);
@@ -1367,6 +1558,23 @@ void LiveClock::advance(uint8_t displays, bool everything) {
 			if (f < FLIP_FRAMES) {
 				f++;
 			}
+		}
+		return;
+	}
+	if (style == NIXIE) {
+		for (uint8_t d = 0; d < DISPLAYS; d++) {
+			if (!(displays >> d & 1)) {
+				continue;
+			}
+			morph[d] -= morph[d] > 0 ? 1 : 0;
+			if (flip[d] < NIXIE_FRAMES && ++flip[d] == NIXIE_OUT) {
+				masked[d] = false;		// Dark: the other digit
+				burns[d] = 0;
+			}
+			// A colon that blinks doesn't go out altogether
+			uint8_t to = flip[d] < NIXIE_OUT ? 0 : glyphs[d] == ' ' ? 84 : 255;
+			int16_t change = to - burns[d];
+			burns[d] += change / 3 + (change > 0 ? 1 : change < 0 ? -1 : 0);
 		}
 		return;
 	}
@@ -1492,6 +1700,10 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 	}
 	if (style == FLIP) {
 		renderFlip(d, bottom, push, context);
+		return;
+	}
+	if (style == NIXIE) {
+		renderNixie(d, bottom, push, context);
 		return;
 	}
 	if (style == BALLOON) {
