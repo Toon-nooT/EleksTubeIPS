@@ -128,6 +128,8 @@ public:
   // Recolours the clock face's digits, not weather icons or slides, see FaceColor.h. True if that changed
   // anything, so the digits need drawing again.
   bool setFaceColor(uint16_t hue, uint8_t strength);
+  // How fast a live face moves and how much clearer it is, in percent, see LiveClock.h
+  void setLiveLook(uint8_t speed, uint8_t readability);
 
 private:
   bool hasStatusOn(uint8_t digit);
@@ -138,6 +140,8 @@ private:
   LiveClock *live = NULL;       // Only while a live face is in use: it's 14 KB
   bool liveBufferUsed = false;    // By something else than the live face
   bool liveRecolor = false;
+  uint8_t liveSpeedPercent = 100;
+  uint8_t liveReadability = 0;
   uint8_t liveDimming = 0;
   int16_t liveBottom[NUM_DIGITS];
   unsigned long liveFrame = 0;

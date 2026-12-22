@@ -55,6 +55,13 @@
                     </div>
                     <label for="face_color_strength">Strength, to color a white or grey face (%)</label>
                     <input type="range" id="face_color_strength" min="0" max="100" step="1" value="0" data-mini="true">
+                    <div id="face_color_live" style="display:none">
+                        <label for="face_color_speed">Speed (%)</label>
+                        <input type="range" id="face_color_speed" min="25" max="200" step="5" value="100" data-mini="true">
+                        <label for="face_color_readability">Readability (%)</label>
+                        <input type="range" id="face_color_readability" min="0" max="100" step="5" value="0" data-mini="true">
+                        <p class="hint">This face moves on the clock, here it's a still. If the clock has it on, it follows the sliders right away.</p>
+                    </div>
                     <p id="face_color_error" class="error"></p>
                     <input type="button" id="face_color_save" value="Save &amp; Use" data-theme="b" data-icon="check" data-inline="true" data-mini="true">
                     <input type="button" id="face_color_reset" value="Reset" data-icon="back" data-inline="true" data-mini="true">

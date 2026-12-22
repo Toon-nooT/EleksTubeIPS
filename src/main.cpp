@@ -298,6 +298,7 @@ StringConfigItem *slidesSet = new StringConfigItem("slide_show", 25, "anime_fema
 String *oldSlidesSet = new String("anime_female");
 bool reloadSlides = false;	// Unpack the slide show again, e.g. after it was replaced
 volatile bool faceColorChanged = true;	// Read the clock face's colour again, see checkFaceColor()
+volatile uint32_t triedLook = 0;	// Shown without saving it, see handleFaceColor(). One number, as two tasks use it.
 
 IRAMPtrArray<BaseConfigItem*> faceSet {
 	// Faces
@@ -897,23 +898,34 @@ void runMatrixAnimation() {
 // images has, see ImageUnpacker
 volatile bool displayBufferLent = false;
 
+void showFaceLook(const FaceLook &look) {
+	tfts->claim();
+	tfts->setLiveLook(look.speed, look.readability);
+	if (tfts->setFaceColor(look.hue, look.strength)) {
+		tfts->invalidateAllDigits();
+	}
+	tfts->release();
+}
+
 // The colour chosen for the clock face on the Files page, see FaceColors.h. Read again when the face
-// changes or a colour is saved, not every time a digit is drawn.
+// changes or a colour is saved, not every time a digit is drawn. For a live face, its speed and readability too.
 void checkFaceColor() {
 	static String colorFace;
 
 	if (faceColorChanged || colorFace != IPSClock::getClockFace().value) {
 		faceColorChanged = false;
 		colorFace = IPSClock::getClockFace().value;
-
-		uint16_t hue;
-		uint8_t strength;
-		FaceColors::get(colorFace, hue, strength);
-		tfts->claim();
-		if (tfts->setFaceColor(hue, strength)) {
-			tfts->invalidateAllDigits();
-		}
-		tfts->release();
+		triedLook = 0;
+		showFaceLook(FaceColors::get(colorFace));
+	} else if (triedLook != 0) {
+		uint32_t tried = triedLook;
+		triedLook = 0;
+		FaceLook look;
+		look.hue = tried & 0x1ff;
+		look.strength = tried >> 9 & 0x7f;
+		look.speed = tried >> 16 & 0xff;
+		look.readability = tried >> 24;
+		showFaceLook(look);
 	}
 }
 
@@ -1720,7 +1732,7 @@ void filesChanged(const String &dir, const String &name, bool uploaded) {
 			reloadSlides = true;
 		}
 	} else if (dir == "faces") {
-		FaceColors::set(name, 0, 0);	// Its colour goes with it
+		FaceColors::set(name, FaceLook());	// Its colour goes with it
 		faceColorChanged = true;
 	}
 
@@ -1731,21 +1743,40 @@ void filesChanged(const String &dir, const String &name, bool uploaded) {
 #define DELETE_FACE_URL "/delete_face/"
 
 // From the Files page: the colour for a clock face, see FaceColors.h. Hue 0 with strength 0 puts the
-// face back as it was uploaded. The page selects the face itself.
+// face back as it was uploaded. The page selects the face itself. A live face also has speed and readability.
+// With try=1 the clock shows it, if it has that face on, without saving; try=0 goes back to what's saved.
 void handleFaceColor(AsyncWebServerRequest *request) {
 	String name = request->arg("name");
 	long hue = request->arg("hue").toInt();
 	long strength = request->arg("strength").toInt();
+	long speed = request->hasArg("speed") ? request->arg("speed").toInt() : 100;
+	long readability = request->arg("readability").toInt();
 
 	if (name.length() == 0 || name.indexOf('/') >= 0 || !LittleFS.exists("/ips/faces/" + name + ".tar.gz")) {
 		request->send(404, "text/plain", "No such clock face");
 	} else if (hue < 0 || hue > 359 || strength < 0 || strength > 100) {
 		request->send(400, "text/plain", "Hue is 0-359 and strength 0-100");
-	} else if (!FaceColors::set(name, hue, strength)) {
-		request->send(500, "text/plain", "Couldn't save the color");
+	} else if (speed < LiveClock::SLOWEST || speed > LiveClock::FASTEST || readability < 0 || readability > 100) {
+		request->send(400, "text/plain", "Speed is 25-200 and readability 0-100");
+	} else if (request->hasArg("try")) {
+		if (request->arg("try") == "0") {
+			faceColorChanged = true;
+		} else if (name == IPSClock::getClockFace().value) {
+			triedLook = (uint32_t)(hue | strength << 9 | speed << 16 | readability << 24);
+		}
+		request->send(200, "text/plain", "Not saved");
 	} else {
-		faceColorChanged = true;
-		request->send(200, "text/plain", "Color saved");
+		FaceLook look;
+		look.hue = hue;
+		look.strength = strength;
+		look.speed = speed;
+		look.readability = readability;
+		if (!FaceColors::set(name, look)) {
+			request->send(500, "text/plain", "Couldn't save the color");
+		} else {
+			faceColorChanged = true;
+			request->send(200, "text/plain", "Color saved");
+		}
 	}
 }
 

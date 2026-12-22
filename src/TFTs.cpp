@@ -742,6 +742,8 @@ void TFTs::setLiveFace(const String &name) {
     live = new (std::nothrow) LiveClock();  // Not enough memory leaves the face's images, which are stills of it
     if (live != NULL) {
       live->begin(style, StaticSprite::output_buffer, esp_random());
+      live->setSpeed(liveSpeedPercent);
+      live->setClarity(liveReadability);
       liveBufferUsed = false;
       liveRecolor = true;
       liveMicros = 0;
@@ -1216,6 +1218,15 @@ uint16_t TFTs::dimColor(uint16_t color) {
 
 void TFTs::setMonochromeColor(int color) {
   monochromeColor = color;
+}
+
+void TFTs::setLiveLook(uint8_t speed, uint8_t readability) {
+  liveSpeedPercent = speed;
+  liveReadability = readability;
+  if (live != NULL) {
+    live->setSpeed(speed);
+    live->setClarity(readability);
+  }
 }
 
 bool TFTs::setFaceColor(uint16_t hue, uint8_t strength) {
