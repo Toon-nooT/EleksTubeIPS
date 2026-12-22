@@ -55,6 +55,8 @@ static const Look looks[LiveClock::STYLES] = {
 	// See setNixieColors()
 	{ "nixie", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 },
 		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
+	{ "nixie_bare", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 },
+		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -117,7 +119,7 @@ void LiveClock::begin(Style style, uint8_t *buffer, uint32_t seed) {
 	for (Mote &m : motes) {
 		newMote(m, true);
 	}
-	if (style == NIXIE) {
+	if (isNixie()) {
 		beginNixie();
 	}
 	resetColors();
@@ -150,7 +152,7 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 		flipFrom[display] = shapes[display];
 		flip[display] = flipFrom[display] == NONE ? FLIP_FRAMES : 0;
 	}
-	if (style == NIXIE) {
+	if (isNixie()) {
 		flipFrom[display] = shapes[display];
 		flip[display] = flipFrom[display] == NONE || flipFrom[display] == ' ' ? NIXIE_OUT : 0;
 	}
@@ -166,7 +168,7 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 	}
 	shapes[display] = glyph;
 	masked[display] = false;
-	morph[display] = style == BALLOON ? POP_FRAMES : style == NIXIE ? NIXIE_FRAMES : MORPH_FRAMES;
+	morph[display] = style == BALLOON ? POP_FRAMES : isNixie() ? NIXIE_FRAMES : MORPH_FRAMES;
 
 	// Blown apart, then they find their new places
 	for (Particle &p : particles[display]) {
@@ -211,7 +213,7 @@ uint16_t* LiveClock::resetColors() {
 		setBalloonColors();
 		return colors;
 	}
-	if (style == NIXIE) {
+	if (isNixie()) {
 		setNixieColors();
 		return colors;
 	}
@@ -1309,6 +1311,14 @@ void LiveClock::beginNixie() {
 	}
 }
 
+int16_t LiveClock::wireX(uint8_t x) const {
+	return style == NIXIE_BARE ? 67 * 4 + (x - 67) * 9 / 2 : x * 4;
+}
+
+int16_t LiveClock::wireY(uint8_t y) const {
+	return style == NIXIE_BARE ? 128 * 4 + (y - 134) * 17 / 4 : y * 4;
+}
+
 // How far every cell is from the wire of a display's digit, and where the wires are of some that aren't lit
 void LiveClock::bendWire(uint8_t d) {
 	masked[d] = true;
@@ -1330,7 +1340,9 @@ void LiveClock::bendWire(uint8_t d) {
 		}
 		// Close to the wire from many points on it, further away from a few
 		for (uint8_t part = 0; part < 4; part++) {
-			int16_t x = points[p][0] * 4 + dx * part, y = points[p][1] * 4 + dy * part, reach = part == 0 ? 13 : 4;
+			int16_t x = wireX(points[p][0]), y = wireY(points[p][1]), reach = part == 0 ? 13 : 4;
+			x += (wireX(points[p][0] + dx) - x) * part / 4;
+			y += (wireY(points[p][1] + dy) - y) * part / 4;
 			int16_t column = x / 8, row = y / 8;
 			for (int16_t r = row - reach < 0 ? 0 : row - reach; r <= row + reach && r < WIRE_ROWS; r++) {
 				int32_t ry = r * 8 - y;
@@ -1363,7 +1375,11 @@ void LiveClock::bendWire(uint8_t d) {
 				continue;
 			}
 			for (uint8_t part = 0; part < 4; part++) {
-				int32_t x = 67 * 4 + (points[p][0] * 4 + dx * part - 67 * 4) * size / 256, y = 134 * 4 + (points[p][1] * 4 + dy * part - 134 * 4) * size / 256;
+				int32_t x = wireX(points[p][0]), y = wireY(points[p][1]);
+				x += (wireX(points[p][0] + dx) - x) * part / 4;
+				y += (wireY(points[p][1] + dy) - y) * part / 4;
+				x = 67 * 4 + (x - 67 * 4) * size / 256;
+				y = 132 * 4 + (y - 132 * 4) * size / 256;
 				int32_t i = y / 8 * WIRE_COLUMNS + x / 8;
 				unlit[i >> 2] |= (n == 2 ? 2 : 1) << ((i & 3) * 2);
 			}
@@ -1392,8 +1408,9 @@ uint8_t LiveClock::falling(uint8_t d, uint8_t column, uint8_t row) const {
 	const uint8_t *corners = light + (size_t)DISPLAYS * WIRE_CELLS * 5 / 4 + (size_t)d * CORNERS;
 	uint32_t sum = 0;
 	for (uint8_t p = 2; p < LIVE_POINTS; p += 5) {
-		int32_t dx = points[p][0] - column * TILE_WIDE, dy = points[p][1] - row * TILE_HIGH, away = (dx * dx + dy * dy) >> 8;
-		sum += reach[away > 231 ? 231 : away] * corners[(points[p][1] + 8) / TILE_HIGH * 10 + (points[p][0] + 7) / TILE_WIDE];
+		int16_t x = wireX(points[p][0]) / 4, y = wireY(points[p][1]) / 4;
+		int32_t dx = x - column * TILE_WIDE, dy = y - row * TILE_HIGH, away = (dx * dx + dy * dy) >> 8;
+		sum += reach[away > 231 ? 231 : away] * corners[(y + 8) / TILE_HIGH * 10 + (x + 7) / TILE_WIDE];
 	}
 	sum >>= 11;
 	return sum > 255 ? 255 : sum;
@@ -1448,14 +1465,20 @@ void LiveClock::renderNixie(uint8_t d, int16_t bottom, Push push, void *context)
 				right = falls[k + 1] * (TILE_HIGH - j) + falls[k + 11] * j;
 				int32_t fall = left * TILE_WIDE, further = right - left;
 				const uint8_t *tube = tubePixels + y * WIDTH + column * TILE_WIDE, *net = tubeMesh + y % MESH_ROWS * WIDTH + column * TILE_WIDE;
-				bool stack = y > 46 && y < 217;
+				bool bare = style == NIXIE_BARE, stack = bare ? y > 36 && y < 221 : y > 46 && y < 217;
+				const uint8_t *innards = innardsPixels + y * INNARDS_WIDTH, *flat = flatMesh + y % MESH_ROWS * FLAT_COLUMNS;
 
 				for (int16_t i = 0; i < TILE_WIDE; i++, burn += more, fall += further) {
 					int16_t x = column * TILE_WIDE + i, c = x >> 1, beside = x & 1 && c + 1 < WIRE_COLUMNS ? 1 : 0;
 					int32_t at = r * WIRE_COLUMNS + c, lit = fall / full;
 					uint8_t away = (wire[at] + wire[at + beside] + wire[at + below] + wire[at + beside + below] + 2) >> 2;
 					int32_t v = glow[away] * burn / full;		// Of 255 * NEONS, as is everything it lights
-					int32_t room = square[tube[i] >> 4] << 4, back = square[tube[i] & 15];
+					uint8_t metal = bare ? innards[x < INNARDS_WIDTH ? x : WIDTH - 1 - x] : tube[i];
+					int32_t room = square[metal >> 4] << 4, back = square[metal & 15], through = net[i];
+					if (bare) {
+						room = room * (190 - x) >> 8;		// The window is on the left
+						through = x > 8 && x < WIDTH - 9 ? flat[x % FLAT_COLUMNS] : 255;
+					}
 
 					if (stack) {
 						// Bare wire, behind the glow or before it
@@ -1468,15 +1491,15 @@ void LiveClock::renderNixie(uint8_t d, int16_t bottom, Push push, void *context)
 						}
 						if (front > 0) {
 							v = v * (12 - front) / 12;		// It hides some: it's thin
-							room += front * 52;
-							back += front * 17;
+							room += front * (bare ? 70 : 52);
+							back += front * (bare ? 26 : 17);
 						}
 						room += rear * 26;
-						back += rear * 9;
+						back += rear * (bare ? 15 : 9);
 						v += back * lit * 3 / 4;
-						v = v * (net[i] + (away < 24 ? (255 - net[i]) * (34 - away) / 48 : 0)) >> 8;		// It shines around the mesh
-						room += (255 - net[i]) >> 2;
-						if (bent[x] >= 0) {
+						v = v * (through + (away < 24 ? (255 - through) * (34 - away) / 48 : 0)) >> 8;		// It shines around the mesh
+						room += (255 - through) >> 2;
+						if (bent[x] >= 0 && !bare) {
 							v += glow[wire[r * WIRE_COLUMNS + (bent[x] >> 1)]] * lit / 3;
 						}
 					} else {
@@ -1622,7 +1645,7 @@ void LiveClock::advance(uint8_t displays, bool everything) {
 		}
 		return;
 	}
-	if (style == NIXIE) {
+	if (isNixie()) {
 		for (uint8_t d = 0; d < DISPLAYS; d++) {
 			if (!(displays >> d & 1)) {
 				continue;
@@ -1763,7 +1786,7 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 		renderFlip(d, bottom, push, context);
 		return;
 	}
-	if (style == NIXIE) {
+	if (isNixie()) {
 		renderNixie(d, bottom, push, context);
 		return;
 	}

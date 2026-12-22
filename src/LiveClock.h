@@ -35,7 +35,7 @@
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, BALLOON, NIXIE, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, BALLOON, NIXIE, NIXIE_BARE, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -204,6 +204,9 @@ private:
 	uint8_t* unlitOf(uint8_t display) { return light + (size_t)DISPLAYS * WIRE_CELLS + (size_t)display * WIRE_CELLS / 4; }
 	uint8_t* cornersOf(uint8_t display) { return light + (size_t)DISPLAYS * WIRE_CELLS * 5 / 4 + (size_t)display * CORNERS; }
 	uint8_t* fallsOf(uint8_t display) { return cornersOf(DISPLAYS) + (size_t)display * CORNERS; }
+	bool isNixie() const { return style == NIXIE || style == NIXIE_BARE; }
+	int16_t wireX(uint8_t x) const;		// Of a point of a digit, in 1/4 pixel: without the glass there's room for more
+	int16_t wireY(uint8_t y) const;
 	void beginNixie();
 	void setNixieColors();
 	uint8_t falling(uint8_t display, uint8_t column, uint8_t row) const;
