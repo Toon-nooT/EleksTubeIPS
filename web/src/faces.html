@@ -8,6 +8,8 @@
             <link rel="stylesheet" href="/facecolor.css">
             <script src="/facecolor.js"></script>
             <script src="/thumbnails.js"></script>
+            <link rel="stylesheet" href="/facebrowser.css">
+            <script src="/facebrowser.js"></script>
             <div data-role="header" data-position="fixed">
                 <h1>Files</h1>
 				<a href="#mainMenu" data-rel="main-menu-panel" class="ui-btn ui-btn-left ui-btn-icon-notext ui-icon-bars ui-corner-all"></a>
@@ -29,6 +31,7 @@
                 <p id="file_error"></p>
                 Free space: <span id="fs_free">...</span>
                 <a href="#" onclick="$('#upload_face_popup').popup('open');return false;" data-role="button" data-rel="popup" data-position-to="window" data-transition="pop">Upload</a>
+                <a href="#" id="face_browser_button" onclick="FaceBrowser.open();return false;" data-role="button">Browse a collection on this device</a>
                 <p>&nbsp;</p>
                 <p class="hint">
                     More clock faces are in <a target="_blank" rel="noopener noreferrer" href="https://github.com/judge2005/EleksTubeIPS/blob/main/more_faces">more_faces</a>
