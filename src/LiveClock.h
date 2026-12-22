@@ -13,12 +13,17 @@
  * It's shown smoothed, and only where it changed: a full picture for each display would be six 64.8 KB
  * pushes, about 80 ms, for every frame.
  *
+ * Two kinds of style do something else. In the liquids, mercury and goo, the grid holds how much liquid there
+ * is: the particles are blobs of it that melt together, and it's drawn with the light falling on its surface.
+ * It drips into a pool whose waves go on from display to display. And flip draws the cards of a split-flap
+ * clock, pixel by pixel, as they fall.
+ *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -63,6 +68,7 @@ private:
 	static const uint8_t MOTES = 60;		// Things that move behind the digits, past all displays
 	static const uint8_t UNIT = 32;			// Positions are in 1/32 pixel
 	static const uint8_t MORPH_FRAMES = 14;
+	static const uint8_t FLIP_FRAMES = 11;
 
 	struct Particle {
 		int16_t x, y;
@@ -88,6 +94,11 @@ private:
 	uint8_t *shown = nullptr;	// The same, as it was last drawn
 	uint16_t colors[COLORS];
 	uint16_t frame = 0;
+	int16_t surface[DISPLAYS * COLUMNS] = {};	// Of the pool: how far above its level, and how fast it rises
+	int16_t rising[DISPLAYS * COLUMNS] = {};
+	char flipFrom[DISPLAYS] = {};	// The card that falls, over the one of glyphs[]
+	uint8_t flip[DISPLAYS] = {};	// How far it is: 0 when it starts, FLIP_FRAMES when it's down
+	uint8_t flipDrawn[DISPLAYS] = {};
 	uint32_t seed = 1;
 
 	uint8_t* lightOf(uint8_t display) { return light + (size_t)display * COLUMNS * ROWS; }
@@ -106,6 +117,13 @@ private:
 	void drawDune(uint8_t display);
 	void drawBubbles(uint8_t display);
 	void moveParticles(uint8_t display);
+	bool isLiquid() const { return style == MERCURY || style == GOO; }
+	void moveSurface();
+	void drawPool(uint8_t display);
+	void addBlob(uint8_t *grid, int16_t x, int16_t y);
+	void moveDrops();
+	void flipRow(uint8_t display, int16_t y, uint16_t *pixels);
+	void renderFlip(uint8_t display, int16_t bottom, Push push, void *context);
 	void newMote(Mote &mote, bool anywhere);
 	void moveMotes();
 };
