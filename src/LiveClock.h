@@ -25,8 +25,10 @@
  * Balloon has no grid either: each display is a balloon with the digit printed on it, worked out row by row,
  * and only the rows and pixels where it is or was are sent.
  *
- * Nixie keeps how far each spot is from the digit's wire, which says how much of its glow there is, and how
- * brightly the wire burns at the corners of large tiles. That changes slowly, and a tile is only sent if it did.
+ * Nixie keeps how far each spot is from the digit's wire, which says how much of its glow there is, and at the
+ * corners of large tiles how brightly the wire burns and how much light of the whole digit falls there. The
+ * latter lights the glass and metal of the tube, see LiveTube.h. That changes slowly, and a tile is only sent if
+ * it did.
  *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
@@ -193,14 +195,18 @@ private:
 	// The nixie tubes: cells of 2 x 2 pixels, tiles of 15 x 16
 	static const int16_t WIRE_COLUMNS = 68, WIRE_ROWS = 120, WIRE_CELLS = WIRE_COLUMNS * WIRE_ROWS;
 	static const uint8_t TILE_WIDE = 15, TILE_HIGH = 16, CORNERS = 10 * 16;
-	static const uint8_t NIXIE_OUT = 5, NIXIE_FRAMES = 15;	// The old digit fades, then the new one comes on
+	static const uint8_t NIXIE_OUT = 4, NIXIE_FRAMES = 14;	// The old digit fades, then the new one comes on
 	uint8_t burns[DISPLAYS] = {};		// How brightly a digit is on
 	uint8_t glow[256] = {};			// By how far from the wire, in 1/4 pixel
-	uint8_t mesh[18][10] = {};		// The grid in front of it
+	uint8_t reach[232] = {};		// How much light gets how far
+	int16_t bent[WIDTH] = {};		// What's seen by reflection in the sides of the glass
 	uint8_t* wireOf(uint8_t display) { return light + (size_t)display * WIRE_CELLS; }
 	uint8_t* unlitOf(uint8_t display) { return light + (size_t)DISPLAYS * WIRE_CELLS + (size_t)display * WIRE_CELLS / 4; }
 	uint8_t* cornersOf(uint8_t display) { return light + (size_t)DISPLAYS * WIRE_CELLS * 5 / 4 + (size_t)display * CORNERS; }
+	uint8_t* fallsOf(uint8_t display) { return cornersOf(DISPLAYS) + (size_t)display * CORNERS; }
 	void beginNixie();
+	void setNixieColors();
+	uint8_t falling(uint8_t display, uint8_t column, uint8_t row) const;
 	void bendWire(uint8_t display);
 	uint8_t burning(uint8_t display, uint8_t column, uint8_t row) const;
 	void renderNixie(uint8_t display, int16_t bottom, Push push, void *context);
