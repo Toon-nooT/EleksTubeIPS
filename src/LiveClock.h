@@ -1,23 +1,33 @@
-#ifndef _AURORA_CLOCK_H
-#define _AURORA_CLOCK_H
+#ifndef _LIVE_CLOCK_H
+#define _LIVE_CLOCK_H
 
 #include <stdint.h>
 #include <stddef.h>
 
 /*
- * Draws the clock's digits live, as northern lights: on each display particles run along the strokes of
- * its digit and light up the sky around them, with rays rising from them in curtains that wave across
- * all six displays. When a digit changes its particles fly to the new one.
+ * Draws the clock's digits live, out of light: on each display particles run along the strokes of its digit
+ * and light up what's around them. When a digit changes its particles go to the new one. What the light
+ * looks like, how it moves and what else there is to see is the style: northern lights, fire, stars...
  *
  * The light is kept in a grid of 3 x 3 pixel cells for each display, that fades a little every frame.
  * It's shown smoothed, and only where it changed: a full picture for each display would be six 64.8 KB
  * pushes, about 80 ms, for every frame.
  *
+ * Two kinds of style do something else. In the liquids, mercury and goo, the grid holds how much liquid there
+ * is: the particles are blobs of it that melt together, and it's drawn with the light falling on its surface.
+ * It drips into a pool whose waves go on from display to display. And flip draws the cards of a split-flap
+ * clock, pixel by pixel, as they fall.
+ *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
  */
-class AuroraClock {
+class LiveClock {
 public:
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, STYLES };
+
+	// The style with this name, as in a face's live.txt. STYLES if there's none.
+	static Style styleOf(const char *name);
+
 	static const uint8_t DISPLAYS = 6;
 	static const int16_t WIDTH = 135, HEIGHT = 240;
 	static const uint8_t FRAME_MS = 40;
@@ -29,7 +39,7 @@ public:
 	// Draws w x h pixels at x, y on the display being rendered. They're ready to send: high byte first.
 	typedef void (*Push)(void *context, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels);
 
-	void begin(uint8_t *buffer, uint32_t seed);
+	void begin(Style style, uint8_t *buffer, uint32_t seed);
 
 	// Something else used the buffer: the light starts from dark, but the particles are where they were
 	void bufferLost();
@@ -38,7 +48,6 @@ public:
 	// NONE for a display that something else draws on
 	static const char NONE = 0;
 	void setGlyph(uint8_t display, char glyph);
-	char getGlyph(uint8_t display) const { return glyphs[display]; }
 
 	// Draw all of a display again at the next render()
 	void redraw(uint8_t display) { stale[display] = true; }
@@ -56,9 +65,10 @@ public:
 
 private:
 	static const uint8_t PARTICLES = 170;	// On each display
-	static const uint8_t WANDERERS = 14;	// Blown past all of the displays
+	static const uint8_t MOTES = 60;		// Things that move behind the digits, past all displays
 	static const uint8_t UNIT = 32;			// Positions are in 1/32 pixel
 	static const uint8_t MORPH_FRAMES = 14;
+	static const uint8_t FLIP_FRAMES = 11;
 
 	struct Particle {
 		int16_t x, y;
@@ -67,14 +77,15 @@ private:
 		uint8_t phase;
 		uint8_t pace;
 	};
-	struct Wanderer {
-		int32_t x;			// From the left of the first display
+	struct Mote {
+		int16_t x;			// From the left of the first display
 		int16_t y;
 		uint8_t phase, speed;
 	};
 
+	Style style = AURORA;
 	Particle particles[DISPLAYS][PARTICLES];
-	Wanderer wanderers[WANDERERS];
+	Mote motes[MOTES];
 	char glyphs[DISPLAYS] = {};
 	char shapes[DISPLAYS] = {};	// Where the particles are: a colon that blinks stays one, but dims
 	uint8_t morph[DISPLAYS] = {};
@@ -83,15 +94,38 @@ private:
 	uint8_t *shown = nullptr;	// The same, as it was last drawn
 	uint16_t colors[COLORS];
 	uint16_t frame = 0;
+	int16_t surface[DISPLAYS * COLUMNS] = {};	// Of the pool: how far above its level, and how fast it rises
+	int16_t rising[DISPLAYS * COLUMNS] = {};
+	char flipFrom[DISPLAYS] = {};	// The card that falls, over the one of glyphs[]
+	uint8_t flip[DISPLAYS] = {};	// How far it is: 0 when it starts, FLIP_FRAMES when it's down
+	uint8_t flipDrawn[DISPLAYS] = {};
 	uint32_t seed = 1;
 
+	uint8_t* lightOf(uint8_t display) { return light + (size_t)display * COLUMNS * ROWS; }
 	uint32_t random(uint32_t below);
 	static int16_t wave(uint8_t angle);
 	uint8_t curtain(int32_t x) const;
+
 	void add(uint8_t *grid, int16_t x, int16_t y, uint8_t amount);
+	void addAround(uint8_t *grid, int16_t x, int16_t y, uint8_t amount);
+	void addPast(int16_t x, int16_t y, uint8_t amount);
+
+	void fade(uint8_t display);
+	void burn(uint8_t display);
 	void drawSky(uint8_t display);
+	void drawBolts(uint8_t display);
+	void drawDune(uint8_t display);
+	void drawBubbles(uint8_t display);
 	void moveParticles(uint8_t display);
-	void newWanderer(Wanderer &w, bool anywhere);
+	bool isLiquid() const { return style == MERCURY || style == GOO; }
+	void moveSurface();
+	void drawPool(uint8_t display);
+	void addBlob(uint8_t *grid, int16_t x, int16_t y);
+	void moveDrops();
+	void flipRow(uint8_t display, int16_t y, uint16_t *pixels);
+	void renderFlip(uint8_t display, int16_t bottom, Push push, void *context);
+	void newMote(Mote &mote, bool anywhere);
+	void moveMotes();
 };
 
 #endif

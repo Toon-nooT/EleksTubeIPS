@@ -723,29 +723,32 @@ void TFTs::drawMeter(int val, bool first, const char *legend) {
 }
 
 void TFTs::setLiveFace(const String &name) {
-  bool live = name == "aurora";
-  if (live == isLiveFace()) {
+  LiveClock::Style style = LiveClock::styleOf(name.c_str());
+  if (style == liveStyle) {
     return;
   }
 
   claim();
-  if (live) {
+  liveStyle = style;
+  delete live;
+  live = NULL;
+  liveSpeed = "";
+  if (style != LiveClock::STYLES && width() == LiveClock::WIDTH && height() == LiveClock::HEIGHT) {
 #ifndef PSRAM_SPRITE
-    static_assert(sizeof(StaticSprite::output_buffer) >= AuroraClock::BUFFER_SIZE, "The display buffer is too small");
+    static_assert(sizeof(StaticSprite::output_buffer) >= LiveClock::BUFFER_SIZE, "The display buffer is too small");
 #endif
-    static_assert(AuroraClock::DISPLAYS == NUM_DIGITS, "It's for six displays");
+    static_assert(LiveClock::DISPLAYS == NUM_DIGITS, "It's for six displays");
     getSprite();
-    // Not enough memory leaves the face's images, which are stills of it
-    aurora = width() == AuroraClock::WIDTH && height() == AuroraClock::HEIGHT ? new (std::nothrow) AuroraClock() : NULL;
-    if (aurora != NULL) {
-      aurora->begin(StaticSprite::output_buffer, esp_random());
+    live = new (std::nothrow) LiveClock();  // Not enough memory leaves the face's images, which are stills of it
+    if (live != NULL) {
+      live->begin(style, StaticSprite::output_buffer, esp_random());
       liveBufferUsed = false;
       liveRecolor = true;
+      liveMicros = 0;
+      liveFrames = liveDrawn = 0;
+      liveSince = millis();
       memset(liveBottom, 0, sizeof(liveBottom));
     }
-  } else {
-    delete aurora;
-    aurora = NULL;
   }
   invalidateAllDigits();
   release();
@@ -754,11 +757,11 @@ void TFTs::setLiveFace(const String &name) {
 // Has the live face draw this digit from now on, if there is one and it's a digit of the clock face.
 // Weather icons and slides are images, also with a live face.
 bool TFTs::showLiveDigit(uint8_t digit) {
-  if (aurora == NULL) {
+  if (live == NULL) {
     return false;
   }
   if (showDigits == IPSClock::WEATHER || showDigits == IPSClock::SLIDE_SHOW) {
-    aurora->setGlyph(fromLeft(digit), AuroraClock::NONE);
+    live->setGlyph(fromLeft(digit), LiveClock::NONE);
     return false;
   }
 
@@ -769,7 +772,7 @@ bool TFTs::showLiveDigit(uint8_t digit) {
   } else if (strcmp(name, "colon") == 0) {
     glyph = ':';
   }
-  aurora->setGlyph(fromLeft(digit), glyph);
+  live->setGlyph(fromLeft(digit), glyph);
   return true;
 }
 
@@ -779,11 +782,11 @@ void TFTs::pushLive(void *context, int16_t x, int16_t y, int16_t w, int16_t h, c
   tfts->pushPixels(pixels, w * h);
 }
 
-// Half of the displays each frame, the others the next: a frame for all of them can take 30 ms, and the
-// buttons and the web page's changes wait for it.
+// All displays each frame if there's time for it, or else half of them and the others the next: the buttons
+// and the web page's changes wait while this draws.
 void TFTs::animateLiveFace() {
   unsigned long now = millis();
-  if (aurora == NULL || !enabled || now - liveFrame < AuroraClock::FRAME_MS) {
+  if (live == NULL || !enabled || now - liveFrame < LiveClock::FRAME_MS) {
     return;
   }
   liveFrame = now;
@@ -797,14 +800,14 @@ void TFTs::animateLiveFace() {
 
   if (liveBufferUsed) {
     liveBufferUsed = false;
-    aurora->bufferLost();
+    live->bufferLost();
   }
 
   if (liveRecolor || liveDimming != dimming) {
     liveRecolor = false;
     liveDimming = dimming;
-    uint16_t *colors = aurora->resetColors();
-    for (uint16_t i = 0; i < AuroraClock::COLORS; i++) {
+    uint16_t *colors = live->resetColors();
+    for (uint16_t i = 0; i < LiveClock::COLORS; i++) {
       uint16_t color = colors[i];
       if (faceColorSet) {
         uint16_t r = color >> 11, g = (color >> 5) & 0x3f, b = color & 0x1f;
@@ -813,31 +816,50 @@ void TFTs::animateLiveFace() {
       }
       colors[i] = dimColor(color);
     }
-    aurora->useColors();
+    live->useColors();
   }
 
-  aurora->step();
+  live->step();
 
   static uint8_t half = 0;
   half ^= 1;
   uint8_t saved = chip_select.getDigitMap();
   bool swap = getSwapBytes();
   setSwapBytes(false);
-  for (uint8_t n = half; n < NUM_DIGITS; n += 2) {
+  bool all = liveMicros > 0 && liveMicros * NUM_DIGITS < 20000;
+  uint32_t start = micros();
+  uint8_t drawn = 0;
+  for (uint8_t n = all ? 0 : half; n < NUM_DIGITS; n += all ? 1 : 2) {
+    drawn++;
     uint8_t digit = displaysFromLeft[n];
     // Not over a status: light there would cover it until it's drawn again, which flickers
     int16_t bottom = hasStatusOn(digit) ? height() - statusSprite->height() : height();
     if (bottom != liveBottom[n]) {
       liveBottom[n] = bottom;
-      aurora->redraw(n);
+      live->redraw(n);
     }
     chip_select.setDigit(digit);
     startWrite();
-    aurora->render(n, bottom, pushLive, this);
+    live->render(n, bottom, pushLive, this);
     endWrite();
   }
   setSwapBytes(swap);
   chip_select.setDigitMap(saved, true);
+
+  uint32_t each = (micros() - start) / drawn;
+  liveMicros = liveMicros > 0 ? (liveMicros * 15 + each) / 16 : each;
+  liveFrames++;
+  liveDrawn += drawn;
+  if (now - liveSince >= 10000) {
+    // Such as "25 frames a second, 12 on each display, 9 ms to draw one"
+    uint32_t took = now - liveSince;
+    char text[72];
+    snprintf(text, sizeof(text), "%u frames a second, %u on each display, %u.%u ms to draw one", (unsigned)(liveFrames * 1000UL / took),
+      (unsigned)(liveDrawn * 1000UL / NUM_DIGITS / took), (unsigned)(liveMicros / 1000), (unsigned)(liveMicros / 100 % 10));
+    liveSpeed = text;
+    liveFrames = liveDrawn = 0;
+    liveSince = now;
+  }
   release();
 }
 
@@ -952,8 +974,8 @@ void TFTs::setDigit(uint8_t digit, const char *name, show_t show) {
   bool changed = strcmp(icons[digit], name) != 0;
   strcpy(icons[digit], name);
 
-  if (aurora != NULL && strcmp(name, INVALID_DIGIT) == 0) {
-    aurora->setGlyph(fromLeft(digit), AuroraClock::NONE);  // Until it's shown again, as something else may be
+  if (live != NULL && strcmp(name, INVALID_DIGIT) == 0) {
+    live->setGlyph(fromLeft(digit), LiveClock::NONE);  // Until it's shown again, as something else may be
     liveBufferUsed = true;
   }
   

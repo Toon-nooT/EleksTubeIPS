@@ -1,3 +1,4 @@
+#include "TFTs.h"
 #include <WSInfoHandler.h>
 #include "Diagnostics.h"
 // #include <Uptime.h>
@@ -84,6 +85,12 @@ void WSInfoHandler::handle(AsyncWebSocketClient *client, char *data) {
 		value["rtc_state"] = rtcState;
 	}
 	value["up_time"] = uptime;
+	tfts->claim();	// The clock task changes it
+	String liveSpeed = tfts->getLiveSpeed();
+	tfts->release();
+	if (liveSpeed.length() > 0) {
+		value["live_speed"] = liveSpeed;
+	}
 	value["sync_time"] = lastUpdateTime;
 	value["sync_failed_msg"] = lastFailedMessage;
 	value["sync_failed_cnt"] = failedCount;
