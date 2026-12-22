@@ -30,12 +30,18 @@
  * latter lights the glass and metal of the tube, see LiveTube.h. That changes slowly, and a tile is only sent if
  * it did.
  *
+ * What's from TERMINAL on is in LiveScenes.cpp: small scenes that paint every row anew. Only the stretches that
+ * differ from last time are sent.
+ *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, BALLOON, NIXIE, NIXIE_BARE, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, BALLOON, NIXIE, NIXIE_BARE,
+		// These are in LiveScenes.cpp
+		TERMINAL, SANDGLASS, SHOAL, BLACKHOLE, CAT, ZEN, PINART, BLOCKFALL, PAINT, SKYLINE, JELLY, UFO,
+		STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -52,6 +58,13 @@ public:
 	typedef void (*Push)(void *context, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels);
 
 	void begin(Style style, uint8_t *buffer, uint32_t seed);
+
+	// The points along the strokes of a glyph, in pixels. Nothing for a space.
+	static const uint8_t POINTS = 96;
+	static const uint8_t (*pointsOf(char glyph))[2];
+
+	// Shows hours up to 24, whatever the clock is set to
+	static bool isFor24Hours(Style style) { return style == TERMINAL; }
 
 	// How fast everything moves, 25 to 200 percent. A digit takes no longer to change when that's slow.
 	static const uint8_t SLOWEST = 25, FASTEST = 200;
@@ -140,6 +153,7 @@ private:
 	void addAround(uint8_t *grid, int16_t x, int16_t y, uint8_t amount);
 	void addPast(int16_t x, int16_t y, uint8_t amount);
 
+	__attribute__((noinline)) void renderGrid(uint8_t display, int16_t bottom, Push push, void *context);
 	void fade(uint8_t display);
 	void burn(uint8_t display);
 	void drawSky(uint8_t display);
@@ -210,9 +224,38 @@ private:
 	void beginNixie();
 	void setNixieColors();
 	uint8_t falling(uint8_t display, uint8_t column, uint8_t row) const;
-	void bendWire(uint8_t display);
+	void bendWire(uint8_t display, char glyph);
 	uint8_t burning(uint8_t display, uint8_t column, uint8_t row) const;
 	void renderNixie(uint8_t display, int16_t bottom, Push push, void *context);
+
+	// The scenes
+	struct Canvas;
+	uint8_t ages[DISPLAYS] = {};	// Frames since the digit changed, up to 255
+	uint16_t since[DISPLAYS] = {};	// And how many there were between the last changes
+	uint16_t lives[DISPLAYS] = {};
+	bool isScene() const { return style >= TERMINAL; }
+	void* scratch() { return particles; }
+	void setSceneColors();
+	void beginScene();
+	void changeScene(uint8_t display);
+	void stepScene(uint8_t displays, bool everything);
+	void renderScene(uint8_t display, int16_t bottom, Push push, void *context);
+	void stepTerminal();
+	void stepShoal(uint8_t display);
+	void stepPins(uint8_t display);
+	void stepSkyline(uint8_t display);
+	void drawTerminal(Canvas &canvas);
+	void drawSandglass(Canvas &canvas);
+	void drawShoal(Canvas &canvas);
+	void drawBlackhole(Canvas &canvas);
+	void drawCat(Canvas &canvas);
+	void drawZen(Canvas &canvas);
+	void drawPins(Canvas &canvas);
+	void drawBlocks(Canvas &canvas);
+	void drawPaint(Canvas &canvas);
+	void drawSkyline(Canvas &canvas);
+	void drawJelly(Canvas &canvas);
+	void drawUfo(Canvas &canvas);
 	void newMote(Mote &mote, bool anywhere);
 	void moveMotes();
 };
