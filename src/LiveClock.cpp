@@ -48,6 +48,9 @@ static const Look looks[LiveClock::STYLES] = {
 	// Blue-white LEDs, and from 128 the red ones around them, each from the circuit board to its brightest
 	{ "supercomputer", 0, 0, 0, 0, { { 0, 1, 2, 12 }, { 36, 6, 18, 84 }, { 84, 30, 84, 236 }, { 127, 226, 240, 255 },
 		{ 128, 1, 2, 12 }, { 176, 120, 8, 8 }, { 220, 255, 44, 24 }, { 255, 255, 176, 150 } } },
+	// See setBalloonColors()
+	{ "balloon", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 },
+		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -140,9 +143,19 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 		flipFrom[display] = shapes[display];
 		flip[display] = flipFrom[display] == NONE ? FLIP_FRAMES : 0;
 	}
+	if (style == BALLOON) {
+		flipFrom[display] = shapes[display];
+		flip[display] = flipFrom[display] == NONE || flipFrom[display] == ' ' ? POP_ENTERS : 0;
+		hueFrom[display] = hues[display];
+		uint8_t left = display > 0 ? hues[display - 1] : 255, right = display < DISPLAYS - 1 ? hues[display + 1] : 255;
+		do {		// Another colour than it was, and than the ones beside it
+			hues[display] = random(8);
+		} while (hues[display] == hueFrom[display] || hues[display] == left || hues[display] == right);
+		cameFrom[display] = random(8);
+	}
 	shapes[display] = glyph;
 	masked[display] = false;
-	morph[display] = MORPH_FRAMES;
+	morph[display] = style == BALLOON ? POP_FRAMES : MORPH_FRAMES;
 
 	// Blown apart, then they find their new places
 	for (Particle &p : particles[display]) {
@@ -183,6 +196,10 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 }
 
 uint16_t* LiveClock::resetColors() {
+	if (style == BALLOON) {
+		setBalloonColors();
+		return colors;
+	}
 	const uint8_t (*stops)[4] = looks[style].stops;
 	uint8_t s = 0;
 	for (uint16_t i = 0; i < COLORS; i++) {
@@ -983,6 +1000,255 @@ void LiveClock::renderTiles(uint8_t d, int16_t bottom, Push push, void *context)
 	}
 }
 
+// What the colours are for: the sky from high to low, clouds, the string, the light on a balloon, the ink of
+// the digits by how light it is, and the balloons by colour and how light they are
+static const uint8_t SKY = 0, SKIES = 16, CLOUD = 16, STRING = 20, SHINE = 21, INK = 24, INKS = 24, RUBBER = 48, SHADES = 26;
+static const uint8_t rubber[8][3] = { { 226, 30, 44 }, { 240, 110, 16 }, { 20, 160, 74 }, { 20, 110, 226 }, { 128, 54, 206 },
+	{ 232, 48, 140 }, { 0, 150, 168 }, { 196, 134, 0 } };
+
+void LiveClock::setBalloonColors() {
+	auto color = [](int16_t r, int16_t g, int16_t b) -> uint16_t {
+		return (r > 255 ? 31 : r >> 3) << 11 | (g > 255 ? 63 : g >> 2) << 5 | (b > 255 ? 31 : b >> 3);
+	};
+	for (uint8_t i = 0; i < SKIES; i++) {
+		colors[SKY + i] = color(86 + i * 8, 172 + i * 4, 236 + i);
+	}
+	for (uint8_t i = 0; i < 4; i++) {
+		colors[CLOUD + i] = color(226 + i * 9, 238 + i * 5, 250 + i);
+	}
+	colors[STRING] = color(250, 250, 250);
+	colors[SHINE] = color(255, 255, 255);
+	colors[22] = colors[23] = 0;
+	for (uint8_t i = 0; i < INKS; i++) {
+		colors[INK + i] = color(168 + i * 4, 168 + i * 4, 176 + i * 4);
+	}
+	for (uint8_t c = 0; c < 8; c++) {
+		for (int16_t i = 0; i < SHADES; i++) {
+			int16_t parts[3];
+			for (uint8_t k = 0; k < 3; k++) {
+				int16_t v = rubber[c][k];		// Up to 16 from dark to its colour, then to almost white
+				parts[k] = i <= 16 ? v * (80 + i * 11) >> 8 : v + (255 - v) * (i - 16) / 13;
+			}
+			colors[RUBBER + c * SHADES + i] = color(parts[0], parts[1], parts[2]);
+		}
+	}
+}
+
+static int32_t root(int32_t v) {
+	int32_t r = 0;
+	for (int32_t bit = 1 << 14; bit > 0; bit >>= 1) {
+		if ((r + bit) * (r + bit) <= v) {
+			r += bit;
+		}
+	}
+	return r;
+}
+
+// Two of the colours, that are high byte first
+uint16_t LiveClock::blend(uint16_t a, uint16_t b, uint8_t eighths) const {
+	a = a >> 8 | a << 8;
+	b = b >> 8 | b << 8;
+	uint32_t x = (a | (uint32_t)a << 16) & 0x07e0f81f, y = (b | (uint32_t)b << 16) & 0x07e0f81f;
+	uint32_t m = ((x * (8 - eighths) + y * eighths) >> 3) & 0x07e0f81f;
+	uint16_t v = m | m >> 16;
+	return v >> 8 | v << 8;
+}
+
+// Pixels from from to to, in 1/8 pixel, so its ends move smoothly. first and last keep what's been drawn on.
+void LiveClock::fillRun(uint16_t *pixels, int16_t from, int16_t to, uint16_t color, uint8_t &first, uint8_t &last) const {
+	from = from < 0 ? 0 : from;
+	to = to > WIDTH * 8 ? WIDTH * 8 : to;
+	if (to <= from) {
+		return;
+	}
+	int16_t a = from >> 3, b = (to - 1) >> 3;
+	first = a < first ? a : first;
+	last = b + 1 > last ? b + 1 : last;
+	if (a == b) {
+		pixels[a] = blend(pixels[a], color, to - from);
+		return;
+	}
+	pixels[a] = blend(pixels[a], color, 8 - (from & 7));
+	for (int16_t x = a + 1; x < b; x++) {
+		pixels[x] = color;
+	}
+	pixels[b] = blend(pixels[b], color, ((to - 1) & 7) + 1);
+}
+
+static const int16_t BALLOON_WIDE = 53 * 8, BALLOON_HIGH = 64 * 8, BALLOON_Y = 92 * 8;
+
+// Where a display's balloon is: in a breeze that goes from display to display, or still on its way there.
+// The clearer it has to be, the less it sways.
+LiveClock::Balloon LiveClock::balloonOf(uint8_t d, bool popped) const {
+	uint8_t wind = 256 - d * 26, at = frame << 1;
+	int32_t calm = 130 - clarity;
+	int32_t gust = wave(at + wind) * 5 + wave((uint8_t)(frame * 5) + wind * 2) * 2;
+	Balloon b;
+	b.x = WIDTH * 4 + gust * calm / 5200;
+	b.y = BALLOON_Y + wave((uint8_t)(frame + (frame >> 1)) + d * 47) * calm / 2100;
+	b.lean = (wave(at + wind - 34) * 3 + wave((uint8_t)(frame * 5) + wind * 2 - 40)) * calm / 4200;
+	if (!popped && flip[d] < POP_FRAMES) {
+		static const int8_t ways[8][2] = { { -4, 0 }, { 4, 0 }, { 0, -4 }, { 0, 4 }, { -3, -3 }, { 3, -3 }, { -3, 3 }, { 3, 3 } };
+		int32_t left = flip[d] < POP_ENTERS ? 14 : POP_FRAMES - flip[d];		// Of 14
+		int32_t far = left * left * left * 1720 / (14 * 14 * 14);			// In 1/8 pixel, slower as it gets there
+		far -= left < 6 ? wave(left * 21) / 9 : 0;		// A little too far, and back
+		b.x += ways[cameFrom[d]][0] * far / 4;
+		b.y += ways[cameFrom[d]][1] * far * 5 / 16;
+		b.lean += ways[cameFrom[d]][0] * left * left / 3;	// Its string drags behind
+	}
+	return b;
+}
+
+// Everything on one row of pixels. from and to: the part of it that isn't sky.
+void LiveClock::balloonRow(uint8_t d, int16_t y, uint16_t *pixels, uint8_t &from, uint8_t &to) {
+	uint8_t none = 0, all = WIDTH;
+	uint16_t sky = colors[SKY + y * SKIES / HEIGHT], next = colors[SKY + (y * SKIES / HEIGHT + 1 < SKIES ? y * SKIES / HEIGHT + 1 : SKIES - 1)];
+	uint8_t part = (y * SKIES % HEIGHT) >> 5;
+	sky = blend(sky, next, part);
+	for (int16_t x = 0; x < WIDTH; x++) {
+		pixels[x] = sky;
+	}
+	// Clouds, past all displays: x, y and radius of what they're made of
+	static const int16_t clouds[][3] = { { 60, 214, 20 }, { 86, 206, 26 }, { 116, 216, 18 }, { 250, 40, 16 }, { 274, 32, 21 }, { 300, 41, 15 },
+		{ 404, 222, 22 }, { 434, 210, 28 }, { 468, 220, 22 }, { 566, 52, 15 }, { 590, 44, 20 }, { 616, 54, 14 }, { 700, 210, 20 }, { 728, 200, 26 },
+		{ 760, 212, 20 }, { 20, 30, 13 }, { 40, 24, 17 }, { 62, 32, 12 } };
+	for (const int16_t (&c)[3] : clouds) {
+		int32_t dy = y - c[1], x = c[0] - d * WIDTH, most = c[2] * c[2] - dy * dy;
+		if (most > 0 && y < c[1] + c[2] / 2 && x > -40 && x < WIDTH + 40) {
+			int32_t half = root(most * 64);
+			fillRun(pixels, x * 8 - half, x * 8 + half, colors[CLOUD + (dy < -c[2] / 2 ? 3 : dy < 0 ? 2 : dy < c[2] / 4 ? 1 : 0)], all, none);
+		}
+	}
+
+	from = WIDTH;
+	to = 0;
+	if (shapes[d] != ' ' && shapes[d] != NONE) {
+		bool old = flip[d] == 0;		// Just before it pops, it's stretched
+		Balloon b = balloonOf(d, old);
+		if (old || flip[d] >= POP_ENTERS) {
+			int16_t wide = BALLOON_WIDE, high = BALLOON_HIGH;
+			char glyph = old ? flipFrom[d] : shapes[d];
+			uint8_t hue = old ? hueFrom[d] : hues[d];
+			if (old) {
+				wide += 40;
+				high += 32;
+			}
+			int32_t dy = y * 8 + 4 - b.y, middle = b.x - dy * b.lean / 256;
+			const uint16_t *shades = colors + RUBBER + hue * SHADES;
+
+			// Its string, from the knot down to where it's held
+			int32_t under = dy - high - 40;
+			if (under > 0) {
+				int32_t length = HEIGHT * 8 - b.y - high - 40, knot = b.x - (int32_t)(high + 40) * b.lean / 256;
+				length = length < 8 ? 8 : length;
+				int32_t end = WIDTH * 4 + (b.x - WIDTH * 4) / 2;
+				int32_t x = knot + (end - knot) * under / length + wave((uint8_t)(under / 6 - (frame << 2) + d * 40)) * (under < 160 ? under : 160) / 1500;
+				fillRun(pixels, x - 6, x + 6, colors[STRING], from, to);
+			} else if (dy > high - 6) {		// The knot
+				int32_t half = 14 + (dy - high + 6) * 3 / 4;
+				fillRun(pixels, middle - half, middle + half, shades[9], from, to);
+			}
+
+			if (dy > -high && dy < high) {
+				int32_t t = dy * 256 / high;		// -256 to 256
+				int32_t half = wide * root(65536 - t * t) / 256;
+				if (t > 0) {		// Narrower to the knot
+					half -= half * t / 256 * t / 256 * 5 / 32;
+				}
+				int32_t left = middle - half, right = middle + half;
+				uint8_t first = WIDTH, last = 0;
+				fillRun(pixels, left, right, shades[8], first, last);
+				from = first < from ? first : from;
+				to = last > to ? last : to;
+
+				// Lighter towards the light at the top left, darker away from it, and light coming back at its edge
+				int32_t across = dy + 200, base = across * across >> 9;
+				for (int16_t x = first + 1; x < last - 1; x++) {
+					int32_t dx = x * 8 + 4 - middle, a = dx + 150;
+					int32_t shade = 20 - ((base + (a * a >> 9)) * 15 >> 10);
+					int32_t rim = right - x * 8;
+					if (rim < 48 && dy > -100) {
+						shade += (48 - rim) >> 4;
+					}
+					shade = shade < 3 ? 3 : shade > SHADES - 1 ? SHADES - 1 : shade;
+					pixels[x] = shades[shade];
+				}
+
+				// The digit, stretched with it
+				int32_t row = 119 + dy * 110 / high;
+				const uint8_t *runs = row >= 0 && row < 256 ? cardRow(glyph, row) : nullptr;
+				if (runs != nullptr) {
+					int32_t light = INKS - 1 - ((base + (dy > 0 ? 40 : 0)) * 9 >> 9);
+					light += clarity / 12;
+					uint16_t ink = colors[INK + (light < 6 ? 6 : light > INKS - 1 ? INKS - 1 : light)];
+					uint16_t under = shades[4];
+					for (uint8_t pass = 0; pass < 2; pass++) {
+						const uint8_t *run = runs + 1;
+						for (uint8_t n = *runs; n > 0; n--, run += 2) {
+							int32_t l = middle + (run[0] - 67) * wide / 64, r = middle + (run[1] - 67) * wide / 64;
+							if (pass == 0) {
+								fillRun(pixels, l - 10, r + 14, under, from, to);
+							} else {
+								fillRun(pixels, l, r, ink, from, to);
+							}
+						}
+					}
+				}
+
+				// The window in it
+				int32_t up = dy + high * 5 / 8, tall = 88;
+				if (up > -tall && up < tall) {
+					int32_t s = 34 * root(tall * tall - up * up) / tall, x = middle - wide * 7 / 16 - up / 2;
+					for (int16_t i = (x - s) / 8; i <= (x + s) / 8; i++) {
+						if (i > first && i < last - 1) {
+							pixels[i] = blend(pixels[i], colors[SHINE], 5);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// What's left of the last one: shreds that fly apart and fall
+	if (flip[d] > 0 && flip[d] < POP_ENDS + 3 && flipFrom[d] != NONE && flipFrom[d] != ' ') {
+		int32_t t = flip[d];
+		Balloon b = balloonOf(d, true);
+		const uint16_t *shades = colors + RUBBER + hueFrom[d] * SHADES;
+		for (uint8_t i = 0; i < 18; i++) {
+			uint8_t angle = i * 14 + (i * 37 + d * 11) % 13;
+			int32_t speed = 38 + (i * 53 + hueFrom[d] * 17) % 40, out = 90 + (i * 71) % 200 + speed * t - t * t * 2;
+			int32_t x = b.x + wave(angle + 64) * out / 256, py = b.y + wave(angle) * out * 5 / 1024 + t * t * 9;
+			int32_t tall = (90 + (i * 29) % 60) * (POP_ENDS + 3 - t) / (POP_ENDS + 2), dy = y * 8 + 4 - py;
+			if (dy > -tall && dy < tall) {
+				int32_t half = (tall - (dy < 0 ? -dy : dy)) * (24 + (i * 7) % 20) / 64;
+				x += dy * ((int32_t)((i * 31 + t * 9) % 64) - 32) / 40;
+				fillRun(pixels, x - half, x + half, shades[8 + (i * 5) % 12], from, to);
+			}
+		}
+	}
+}
+
+void LiveClock::renderBalloon(uint8_t d, int16_t bottom, Push push, void *context) {
+	uint8_t *was = shown + (size_t)d * COLUMNS * ROWS;		// For each row: from where to where there was something
+	bool all = stale[d];
+	stale[d] = false;
+	uint16_t pixels[WIDTH];
+	for (int16_t y = 0; y < HEIGHT; y++) {
+		uint8_t from, to;
+		balloonRow(d, y, pixels, from, to);
+		uint8_t l = from < was[y * 2] ? from : was[y * 2], r = to > was[y * 2 + 1] ? to : was[y * 2 + 1];
+		if (all) {
+			l = 0;
+			r = WIDTH;
+		}
+		was[y * 2] = from;
+		was[y * 2 + 1] = to;
+		if (r > l && y < bottom) {
+			push(context, l, y, r - l, 1, pixels + l);
+		}
+	}
+}
+
 void LiveClock::newMote(Mote &m, bool anywhere) {
 	const int16_t all = DISPLAYS * WIDTH;
 	m.phase = random(256);
@@ -1104,6 +1370,15 @@ void LiveClock::advance(uint8_t displays, bool everything) {
 		}
 		return;
 	}
+	if (style == BALLOON) {
+		for (uint8_t d = 0; d < DISPLAYS; d++) {
+			if (displays >> d & 1) {
+				flip[d] += flip[d] < POP_FRAMES ? 1 : 0;
+				morph[d] -= morph[d] > 0 ? 1 : 0;
+			}
+		}
+		return;
+	}
 	if (isTiled()) {
 		for (uint8_t d = 0; d < DISPLAYS; d++) {
 			if (glyphs[d] == NONE || !(displays >> d & 1)) {
@@ -1217,6 +1492,10 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 	}
 	if (style == FLIP) {
 		renderFlip(d, bottom, push, context);
+		return;
+	}
+	if (style == BALLOON) {
+		renderBalloon(d, bottom, push, context);
 		return;
 	}
 	if (isTiled()) {

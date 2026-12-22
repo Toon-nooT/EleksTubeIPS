@@ -22,12 +22,15 @@
  * control panel's lamps, that go on and off by chance. Where the digit is that chance is higher: look
  * through your eyelashes, or from afar, and there it is.
  *
+ * Balloon has no grid either: each display is a balloon with the digit printed on it, worked out row by row,
+ * and only the rows and pixels where it is or was are sent.
+ *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, BALLOON, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -168,6 +171,21 @@ private:
 	void drawCharacter(uint8_t state, uint16_t *pixels);
 	void drawLamp(uint8_t display, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels);
 	void renderTiles(uint8_t display, int16_t bottom, Push push, void *context);
+
+	// A balloon, in 1/8 pixel: where its middle is, and how far each row leans for every 256 rows down
+	struct Balloon {
+		int16_t x, y, lean;
+	};
+	static const uint8_t POP_FRAMES = 17, POP_ENDS = 7, POP_ENTERS = 3;		// The next one comes while the shreds fall
+	uint8_t hues[DISPLAYS] = {};	// Its colour, that of the one before, and from where it came
+	uint8_t hueFrom[DISPLAYS] = {};
+	uint8_t cameFrom[DISPLAYS] = {};
+	void setBalloonColors();
+	Balloon balloonOf(uint8_t display, bool popped) const;
+	void balloonRow(uint8_t display, int16_t y, uint16_t *pixels, uint8_t &from, uint8_t &to);
+	void renderBalloon(uint8_t display, int16_t bottom, Push push, void *context);
+	uint16_t blend(uint16_t a, uint16_t b, uint8_t eighths) const;
+	void fillRun(uint16_t *pixels, int16_t from, int16_t to, uint16_t color, uint8_t &first, uint8_t &last) const;
 	void newMote(Mote &mote, bool anywhere);
 	void moveMotes();
 };
