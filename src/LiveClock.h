@@ -18,12 +18,16 @@
  * It drips into a pool whose waves go on from display to display. And flip draws the cards of a split-flap
  * clock, pixel by pixel, as they fall.
  *
+ * And in code and console there's no digit drawn at all. The display is full of falling characters, or of a
+ * control panel's lamps, that go on and off by chance. Where the digit is that chance is higher: look
+ * through your eyelashes, or from afar, and there it is.
+ *
  * No Arduino or display code in here, so the simulator runs this same file, see sim/live in the fork's
  * repository. Whole numbers only.
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -99,6 +103,7 @@ private:
 	char flipFrom[DISPLAYS] = {};	// The card that falls, over the one of glyphs[]
 	uint8_t flip[DISPLAYS] = {};	// How far it is: 0 when it starts, FLIP_FRAMES when it's down
 	uint8_t flipDrawn[DISPLAYS] = {};
+	bool masked[DISPLAYS] = {};		// The buffer has which tiles are in the digit
 	uint32_t seed = 1;
 
 	uint8_t* lightOf(uint8_t display) { return light + (size_t)display * COLUMNS * ROWS; }
@@ -124,6 +129,22 @@ private:
 	void moveDrops();
 	void flipRow(uint8_t display, int16_t y, uint16_t *pixels);
 	void renderFlip(uint8_t display, int16_t bottom, Push push, void *context);
+
+	// The displays of small tiles. In the light of a display: how bright each is, whether it's in the digit
+	// and which character it has.
+	struct Tiles {
+		uint8_t width, height, columns, rows, left;
+	};
+	static const Tiles codeTiles, consoleTiles;
+	static const uint16_t MOST_TILES = COLUMNS * ROWS / 3;
+	bool isTiled() const { return style == CODE || style == CONSOLE; }
+	const Tiles& tilesOf() const { return style == CODE ? codeTiles : consoleTiles; }
+	void maskTiles(uint8_t display);
+	void stepCode(uint8_t display);
+	void stepConsole(uint8_t display);
+	void drawCharacter(uint8_t state, uint16_t *pixels);
+	void drawLamp(uint8_t display, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels);
+	void renderTiles(uint8_t display, int16_t bottom, Push push, void *context);
 	void newMote(Mote &mote, bool anywhere);
 	void moveMotes();
 };

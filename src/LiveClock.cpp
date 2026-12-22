@@ -37,6 +37,11 @@ static const Look looks[LiveClock::STYLES] = {
 	// The cards up to 127, and what's printed on them
 	{ "flip", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 10, 9, 9, 11 }, { 70, 34, 36, 41 }, { 127, 66, 70, 78 },
 		{ 128, 40, 38, 34 }, { 170, 120, 116, 104 }, { 220, 214, 208, 192 }, { 255, 255, 250, 236 } } },
+	{ "code", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 30, 0, 36, 10 }, { 80, 0, 100, 28 }, { 130, 6, 160, 48 },
+		{ 180, 28, 222, 76 }, { 215, 80, 255, 120 }, { 236, 160, 255, 184 }, { 255, 232, 255, 236 } } },
+	// Four colours of lamps, each from the panel around it to its brightest
+	{ "console", 0, 0, 0, 0, { { 0, 9, 10, 13 }, { 63, 255, 206, 120 }, { 64, 9, 10, 13 }, { 127, 255, 112, 60 },
+		{ 128, 9, 10, 13 }, { 191, 120, 214, 255 }, { 192, 9, 10, 13 }, { 255, 240, 244, 255 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -108,8 +113,9 @@ void LiveClock::bufferLost() {
 	for (size_t i = 0; i < BUFFER_SIZE; i++) {
 		light[i] = 0;
 	}
-	for (bool &s : stale) {
-		s = true;
+	for (uint8_t d = 0; d < DISPLAYS; d++) {
+		stale[d] = true;
+		masked[d] = false;
 	}
 }
 
@@ -129,6 +135,7 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 		flip[display] = flipFrom[display] == NONE ? FLIP_FRAMES : 0;
 	}
 	shapes[display] = glyph;
+	masked[display] = false;
 	morph[display] = MORPH_FRAMES;
 
 	// Blown apart, then they find their new places
@@ -680,6 +687,189 @@ void LiveClock::renderFlip(uint8_t d, int16_t bottom, Push push, void *context) 
 	}
 }
 
+const LiveClock::Tiles LiveClock::codeTiles = { 6, 8, 22, 30, 1 };
+const LiveClock::Tiles LiveClock::consoleTiles = { 8, 8, 16, 30, 3 };
+
+// Which tiles are in the digit: those near its strokes
+void LiveClock::maskTiles(uint8_t d) {
+	const Tiles &t = tilesOf();
+	uint8_t *mask = lightOf(d) + MOST_TILES;
+	const int16_t reach = style == CODE ? 72 : 90;		// Squared
+	for (uint16_t i = 0; i < t.columns * t.rows; i++) {
+		mask[i] = 0;
+	}
+	masked[d] = true;
+	const uint8_t (*points)[2] = livePoints(shapes[d]);
+	if (points == nullptr) {
+		return;
+	}
+	for (uint8_t p = 0; p < LIVE_POINTS; p++) {
+		for (uint8_t row = 0; row < t.rows; row++) {
+			int16_t dy = row * t.height + t.height / 2 - points[p][1];
+			if (dy > 11 || dy < -11) {
+				continue;
+			}
+			for (uint8_t column = 0; column < t.columns; column++) {
+				int16_t dx = t.left + column * t.width + t.width / 2 - points[p][0];
+				if (dx * dx + dy * dy <= reach) {
+					mask[row * t.columns + column] = 1;
+				}
+			}
+		}
+	}
+}
+
+// 5 x 7 pixels each, a row in a byte
+static const uint8_t characters[][7] = {
+	{ 0x1f, 0x01, 0x05, 0x06, 0x04, 0x08, 0x10 }, { 0x01, 0x02, 0x04, 0x0c, 0x14, 0x04, 0x04 },
+	{ 0x04, 0x1f, 0x11, 0x01, 0x02, 0x04, 0x08 }, { 0x00, 0x1f, 0x04, 0x04, 0x04, 0x1f, 0x00 },
+	{ 0x02, 0x1f, 0x02, 0x06, 0x0a, 0x12, 0x06 }, { 0x08, 0x1f, 0x09, 0x09, 0x09, 0x12, 0x06 },
+	{ 0x04, 0x1f, 0x04, 0x1f, 0x04, 0x04, 0x04 }, { 0x0f, 0x09, 0x11, 0x01, 0x02, 0x04, 0x18 },
+	{ 0x1f, 0x01, 0x01, 0x01, 0x01, 0x1f, 0x00 }, { 0x0a, 0x1f, 0x0a, 0x0a, 0x02, 0x04, 0x08 },
+	{ 0x18, 0x01, 0x19, 0x01, 0x02, 0x1c, 0x00 }, { 0x1f, 0x01, 0x02, 0x04, 0x0a, 0x11, 0x00 },
+	{ 0x08, 0x1f, 0x09, 0x0a, 0x08, 0x08, 0x07 }, { 0x15, 0x15, 0x15, 0x01, 0x02, 0x04, 0x08 },
+	{ 0x08, 0x08, 0x0c, 0x0a, 0x09, 0x08, 0x08 }, { 0x04, 0x1f, 0x04, 0x04, 0x04, 0x08, 0x10 },
+	{ 0x0a, 0x0a, 0x0a, 0x0a, 0x11, 0x11, 0x00 }, { 0x0e, 0x11, 0x19, 0x15, 0x13, 0x11, 0x0e },
+	{ 0x0e, 0x11, 0x10, 0x08, 0x04, 0x02, 0x1f }, { 0x1f, 0x08, 0x04, 0x08, 0x10, 0x11, 0x0e },
+	{ 0x1f, 0x10, 0x08, 0x04, 0x02, 0x02, 0x02 }, { 0x00, 0x04, 0x00, 0x1f, 0x00, 0x04, 0x00 },
+	{ 0x00, 0x00, 0x1f, 0x00, 0x1f, 0x00, 0x00 }, { 0x04, 0x15, 0x0e, 0x1f, 0x0e, 0x15, 0x04 },
+};
+static const uint8_t CHARACTERS = sizeof(characters) / sizeof(characters[0]);
+
+// In each column something falls that leaves characters behind. They fade, slower in the digit, where
+// they also come back by themselves.
+void LiveClock::stepCode(uint8_t d) {
+	const Tiles &t = codeTiles;
+	uint8_t *level = lightOf(d), *mask = level + MOST_TILES, *kind = mask + MOST_TILES;
+
+	for (uint16_t i = 0; i < t.columns * t.rows; i++) {
+		uint8_t &v = level[i];
+		uint8_t fades = mask[i] ? 30 : 12;
+		v = v > 1 + v / fades ? v - 1 - v / fades : 0;
+		uint32_t chance = random(1024);
+		if (v < (mask[i] ? 130 : 60) && chance < (mask[i] ? 90 : 4)) {
+			v = (mask[i] ? 160 : 90) + random(70);
+			kind[i] = random(CHARACTERS);
+		} else if (chance > 1008) {
+			kind[i] = random(CHARACTERS);
+		}
+	}
+
+	for (uint8_t c = 0; c < t.columns; c++) {
+		int16_t &at = surface[d * COLUMNS + c], &speed = rising[d * COLUMNS + c];	// In 1/16 tile
+		if (speed == 0 || at >= t.rows * 16) {
+			at = speed == 0 ? (int16_t)random(t.rows * 32) - t.rows * 16 : -(int16_t)random(t.rows * 12);
+			speed = 3 + random(8);
+		}
+		int16_t before = at >> 4;
+		at += speed;
+		int16_t row = at >> 4;
+		if (row != before && row >= 0 && row < t.rows) {
+			level[row * t.columns + c] = 255;
+			kind[row * t.columns + c] = random(CHARACTERS);
+		}
+	}
+}
+
+// Now and then a lamp is decided on again: on or off, by chance. And something scans all displays.
+void LiveClock::stepConsole(uint8_t d) {
+	const Tiles &t = consoleTiles;
+	const uint16_t all = t.columns * t.rows;
+	uint8_t *level = lightOf(d), *mask = level + MOST_TILES, *on = mask + MOST_TILES;
+
+	for (uint8_t n = 0; n < 26; n++) {
+		uint16_t i = random(all);
+		on[i] = random(100) < (mask[i] ? 86 : 15);
+	}
+	for (uint16_t i = 0; i < all; i++) {
+		level[i] = on[i] ? 255 : level[i] * 5 / 8;
+	}
+	int16_t scan = (int16_t)(frame % 260) - d * t.columns;
+	if (scan >= 0 && scan < t.columns) {
+		for (uint8_t row = 0; row < t.rows; row++) {
+			if (random(3) == 0) {
+				level[row * t.columns + scan] = 255;
+			}
+		}
+	}
+}
+
+void LiveClock::drawCharacter(uint8_t state, uint16_t *pixels) {
+	const Tiles &t = codeTiles;
+	uint16_t ink = colors[(state & 7) * 255 / 7];
+	const uint8_t *character = characters[state >> 3];
+	for (uint8_t y = 0; y < t.height; y++) {
+		uint8_t bits = y < 7 ? character[y] : 0;
+		for (uint8_t x = 0; x < t.width; x++) {
+			*pixels++ = bits >> (4 - x) & 1 && x < 5 ? ink : colors[0];
+		}
+	}
+}
+
+// How much of a lamp's light there is on each pixel around it, of 16: a round one and a square one
+static const uint8_t lamps[2][8][8] = {
+	{ { 0, 0, 1, 1, 1, 1, 0, 0 }, { 0, 2, 9, 12, 12, 9, 2, 0 }, { 1, 9, 15, 16, 16, 14, 9, 1 }, { 1, 12, 16, 16, 16, 15, 12, 1 },
+	  { 1, 12, 16, 16, 15, 14, 11, 1 }, { 1, 9, 14, 15, 14, 12, 8, 1 }, { 0, 2, 9, 12, 11, 8, 2, 0 }, { 0, 0, 1, 1, 1, 1, 0, 0 } },
+	{ { 0, 0, 0, 0, 0, 0, 0, 0 }, { 0, 1, 1, 1, 1, 1, 1, 0 }, { 1, 13, 15, 15, 15, 15, 13, 1 }, { 1, 14, 16, 16, 16, 16, 14, 1 },
+	  { 1, 14, 16, 16, 16, 15, 13, 1 }, { 1, 12, 13, 14, 13, 13, 11, 1 }, { 0, 1, 1, 1, 1, 1, 1, 0 }, { 0, 0, 0, 0, 0, 0, 0, 0 } },
+};
+
+// The panel is made of modules of 4 x 5 lamps, each with its own colour and shape of lamp
+void LiveClock::drawLamp(uint8_t d, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels) {
+	uint32_t module = (d * 4 + column / 4) * 6 + row / 5 + 1;
+	module = (module * 2654435761u) >> 20;
+	const uint8_t (*lamp)[8] = lamps[module >> 3 & 1];
+	const uint16_t *ramp = colors + (module % 7 < 3 ? 0 : module % 7 < 5 ? 64 : module % 7 == 5 ? 128 : 192);
+	uint8_t bright = 7 + state * 8;		// Off, it still shows
+	for (uint8_t y = 0; y < 8; y++) {
+		for (uint8_t x = 0; x < 8; x++) {
+			bool seam = (x == 0 && column % 4 == 0) || (y == 0 && row % 5 == 0);
+			*pixels++ = seam ? colors[8] : ramp[lamp[y][x] * bright >> 4];
+		}
+	}
+}
+
+void LiveClock::renderTiles(uint8_t d, int16_t bottom, Push push, void *context) {
+	const Tiles &t = tilesOf();
+	const uint8_t *level = lightOf(d), *kind = level + 2 * MOST_TILES;
+	uint8_t *old = shown + (size_t)d * COLUMNS * ROWS;
+	uint16_t pixels[WIDTH];		// More than a tile
+	bool all = stale[d];
+	stale[d] = false;
+
+	if (all) {
+		for (uint16_t &p : pixels) {
+			p = colors[0];
+		}
+		int16_t right = t.left + t.columns * t.width;
+		for (int16_t y = 0; y < bottom; y++) {
+			push(context, 0, y, t.left, 1, pixels);
+			push(context, right, y, WIDTH - right, 1, pixels);
+		}
+	}
+	for (uint8_t row = 0; row < t.rows && row * t.height < bottom; row++) {
+		int16_t h = bottom - row * t.height;
+		h = h < t.height ? h : t.height;
+		for (uint8_t column = 0; column < t.columns; column++) {
+			uint16_t i = row * t.columns + column;
+			uint8_t state = level[i] >> 5;
+			if (style == CODE && state > 0) {
+				state |= kind[i] << 3;
+			}
+			if (!all && state == old[i]) {
+				continue;
+			}
+			old[i] = state;
+			if (style == CODE) {
+				drawCharacter(state, pixels);
+			} else {
+				drawLamp(d, column, row, state, pixels);
+			}
+			push(context, t.left + column * t.width, row * t.height, t.width, h, pixels);
+		}
+	}
+}
+
 void LiveClock::newMote(Mote &m, bool anywhere) {
 	const int16_t all = DISPLAYS * WIDTH;
 	m.phase = random(256);
@@ -768,6 +958,22 @@ void LiveClock::step() {
 		}
 		return;
 	}
+	if (isTiled()) {
+		for (uint8_t d = 0; d < DISPLAYS; d++) {
+			if (glyphs[d] == NONE) {
+				continue;
+			}
+			if (!masked[d]) {
+				maskTiles(d);
+			}
+			if (style == CODE) {
+				stepCode(d);
+			} else {
+				stepConsole(d);
+			}
+		}
+		return;
+	}
 	if (isLiquid()) {
 		moveSurface();
 		for (uint8_t d = 0; d < DISPLAYS; d++) {
@@ -819,6 +1025,10 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 	}
 	if (style == FLIP) {
 		renderFlip(d, bottom, push, context);
+		return;
+	}
+	if (isTiled()) {
+		renderTiles(d, bottom, push, context);
 		return;
 	}
 	bool liquid = isLiquid();
