@@ -42,6 +42,9 @@ static const Look looks[LiveClock::STYLES] = {
 	// Four colours of lamps, each from the panel around it to its brightest
 	{ "console", 0, 0, 0, 0, { { 0, 9, 10, 13 }, { 63, 255, 206, 120 }, { 64, 9, 10, 13 }, { 127, 255, 112, 60 },
 		{ 128, 9, 10, 13 }, { 191, 120, 214, 255 }, { 192, 9, 10, 13 }, { 255, 240, 244, 255 } } },
+	// Black and glossy, in a clear liquid with a light behind it
+	{ "ferro", 0, 0, 0, 9, { { 0, 236, 232, 220 }, { 1, 34, 34, 40 }, { 90, 4, 4, 6 }, { 150, 10, 10, 14 },
+		{ 186, 34, 36, 46 }, { 214, 96, 102, 120 }, { 238, 214, 222, 236 }, { 255, 255, 255, 255 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -88,7 +91,7 @@ void LiveClock::begin(Style style, uint8_t *buffer, uint32_t seed) {
 	this->style = style;
 	this->seed = seed ? seed : 1;
 	light = buffer;
-	shown = buffer + BUFFER_SIZE / 2;
+	shown = buffer + BUFFER_SIZE / 3;
 
 	for (uint8_t d = 0; d < DISPLAYS; d++) {
 		for (uint8_t i = 0; i < PARTICLES; i++) {
@@ -156,6 +159,7 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 				break;
 			case MERCURY:	// It gives way first
 			case GOO:
+			case FERRO:
 				p.vx += sideways / 5;
 				p.vy += away / 3;
 				break;
@@ -362,6 +366,19 @@ void LiveClock::drawBubbles(uint8_t d) {
 	}
 }
 
+// How many spikes of ferrofluid fit along a digit, 13 pixels apart
+static uint8_t spikesOn(const uint8_t (*points)[2]) {
+	uint16_t length = 0;
+	for (uint8_t i = 1; i < LIVE_POINTS; i++) {
+		int16_t dx = points[i][0] - points[i - 1][0], dy = points[i][1] - points[i - 1][1];
+		dx = dx < 0 ? -dx : dx;
+		dy = dy < 0 ? -dy : dy;
+		length += dx + dy > 14 ? 0 : dx > dy ? dx + dy * 3 / 8 : dy + dx * 3 / 8;
+	}
+	uint16_t spikes = length / 13;
+	return spikes < 3 ? 3 : spikes > 40 ? 40 : spikes;
+}
+
 void LiveClock::moveParticles(uint8_t d) {
 	uint8_t *grid = lightOf(d);
 	const uint8_t (*points)[2] = livePoints(shapes[d]);
@@ -374,7 +391,9 @@ void LiveClock::moveParticles(uint8_t d) {
 
 	bool liquid = isLiquid();
 
+	uint8_t n = 0, spikes = style == FERRO && points != nullptr ? spikesOn(points) : 0;
 	for (Particle &p : particles[d]) {
+		uint8_t number = n++;
 		p.phase += liquid ? 2 : 3 + (p.pace & 3);
 
 		int32_t tx, ty;
@@ -388,7 +407,12 @@ void LiveClock::moveParticles(uint8_t d) {
 			}
 		} else {
 			// To and fro along a part of the stroke, not past its ends
-			int32_t place = p.at + (style == SAND ? 0 : (int32_t)wave((frame >> 1) + p.pace) * 7);
+			int32_t place = p.at + (style == SAND || style == FERRO ? 0 : (int32_t)wave((frame >> 1) + p.pace) * 7);
+			int8_t lane = (int8_t)(number % 3) - 1;
+			if (style == FERRO && number < 3 * spikes) {
+				// Three rows of spikes along the stroke, those of the middle one between the others
+				place = (number / 3 * 2 + (lane == 0 ? 1 : 0)) * 65535L / (2 * spikes - 1);
+			}
 			place = place < 0 ? 0 : place > 65535 ? 65535 : place;
 			uint32_t at = (uint32_t)place * LIVE_POINTS;
 			uint8_t i = at >> 16, next = i + 1 < LIVE_POINTS ? i + 1 : i;
@@ -409,6 +433,11 @@ void LiveClock::moveParticles(uint8_t d) {
 			} else if (liquid) {			// It wobbles as a whole, more to the sides at the top
 				tx = points[i][0] * UNIT + dx * part + wave(points[i][1] + (frame << 1) + d * 40) / 10;
 				ty = points[i][1] * UNIT + dy * part + wave(points[i][0] * 2 + (frame * 3) + d * 90) / 14;
+				if (style == FERRO && ax + ay > 0 && number < 3 * spikes) {
+					int16_t length = ax > ay ? ax + ay * 3 / 8 : ay + ax * 3 / 8;
+					tx = points[i][0] * UNIT + dx * part - (int32_t)dy * lane * 10 * UNIT / length;
+					ty = points[i][1] * UNIT + dy * part + (int32_t)dx * lane * 10 * UNIT / length;
+				}
 			} else if (style != SAND) {		// Never quite still
 				uint8_t wide = style == LAVA ? 2 : 6;
 				tx += wave(p.phase) / wide;
@@ -444,6 +473,16 @@ void LiveClock::moveParticles(uint8_t d) {
 			p.y += p.vy;
 		}
 
+		if (style == FERRO && points != nullptr) {
+			// Smooth while it flows. Then the magnet has it, and spikes stand up that swell in waves.
+			uint8_t held = morph[d] < 7 ? 7 - morph[d] : 0;
+			bool spike = number < 3 * spikes;
+			addBlob(grid, p.x, p.y, spike ? 13 - held * 12 / 7 : 13 - held / 2);
+			if (held && spike) {
+				addSpike(grid, p.x, p.y, (190 + wave(p.x / UNIT + p.y / UNIT - (frame << 2)) / 5) * held / 7);
+			}
+			continue;
+		}
 		if (liquid) {
 			addBlob(grid, p.x, p.y);
 			continue;
@@ -514,7 +553,7 @@ void LiveClock::drawPool(uint8_t d) {
 }
 
 // A blob of liquid of 14 pixels around x, y, most in the middle. One alone is just too little to see.
-void LiveClock::addBlob(uint8_t *grid, int16_t x, int16_t y) {
+void LiveClock::addBlob(uint8_t *grid, int16_t x, int16_t y, uint8_t much) {
 	const int16_t size = CELL * UNIT;
 	const int32_t reach = 56 * 56;		// In quarters of a pixel
 	int16_t column = (x + size / 2) / size, row = (y + size / 2) / size;
@@ -533,19 +572,42 @@ void LiveClock::addBlob(uint8_t *grid, int16_t x, int16_t y) {
 			int32_t dx = (c * size - x) * 4 / UNIT, near = (most - dx * dx) >> 4;
 			if (near > 0) {
 				uint8_t &cell = grid[r * COLUMNS + c];
-				cell += (near * near * 13 >> 13) * (255 - cell) >> 8;	// Never full, so never flat
+				cell += (near * near * much >> 13) * (255 - cell) >> 8;	// Never full, so never flat
 			}
 		}
 	}
 }
 
-// Drops that let go of the digits and fall into the pool
-void LiveClock::moveDrops() {
+// A cone of 10 pixels around x, y, much high
+void LiveClock::addSpike(uint8_t *grid, int16_t x, int16_t y, uint8_t much) {
+	const int16_t size = CELL * UNIT, reach = 10 * UNIT;
+	int16_t column = (x + size / 2) / size, row = (y + size / 2) / size;
+	for (int16_t r = row - 4; r <= row + 4; r++) {
+		for (int16_t c = column - 4; c <= column + 4; c++) {
+			if (r < 0 || r >= ROWS || c < 0 || c >= COLUMNS) {
+				continue;
+			}
+			int16_t dx = c * size - x, dy = r * size - y;
+			dx = dx < 0 ? -dx : dx;
+			dy = dy < 0 ? -dy : dy;
+			int16_t near = reach - (dx > dy ? dx + dy * 3 / 8 : dy + dx * 3 / 8);
+			if (near > 0) {
+				uint8_t &cell = grid[r * COLUMNS + c];
+				cell += (int32_t)near * much / reach * (255 - cell) >> 8;
+			}
+		}
+	}
+}
+
+// Drops that let go of the digits and fall into the pool. Ferrofluid's go the other way: the magnets
+// pull them up. Draws them on some displays; everything moves less often when it's slow.
+void LiveClock::moveDrops(uint8_t displays, bool move) {
+	bool rise = style == FERRO;
 	for (uint8_t i = 0; i < looks[style].motes; i++) {
 		Mote &m = motes[i];
 		if (m.phase > 0) {		// Not yet
-			m.phase--;
-			if (m.phase == 0) {
+			m.phase -= move ? 1 : 0;
+			if (move && m.phase == 0) {
 				uint8_t d = random(DISPLAYS);
 				const Particle &p = particles[d][random(PARTICLES)];
 				if (glyphs[d] == NONE || morph[d] > 0 || p.y > (HEIGHT - 30) * UNIT) {
@@ -553,23 +615,29 @@ void LiveClock::moveDrops() {
 					continue;
 				}
 				m.x = d * WIDTH * UNIT + p.x;
-				m.y = p.y;
+				m.y = rise ? (HEIGHT - 14) * UNIT : p.y;
+				m.to = p.y;
 				m.speed = 6;
 			}
 			continue;
 		}
-		m.speed += m.speed < 200 ? 5 + m.speed / 12 : 0;
-		m.y += m.speed;
+		if (move) {
+			m.speed += m.speed < 200 ? 5 + m.speed / 12 : 0;
+			m.y += rise ? -(m.speed / 2) : m.speed;
+		}
 		uint8_t d = m.x / (WIDTH * UNIT);
 		int16_t x = m.x - d * WIDTH * UNIT;
 		int16_t column = d * COLUMNS + x / (CELL * UNIT);
-		if (m.y > (HEIGHT - 10) * UNIT || glyphs[d] == NONE) {
+		if (rise ? m.y < m.to || glyphs[d] == NONE : m.y > (HEIGHT - 10) * UNIT || glyphs[d] == NONE) {
 			for (int16_t c = column - 4; c <= column + 4; c++) {
-				if (c >= 0 && c < DISPLAYS * COLUMNS) {
+				if (!rise && c >= 0 && c < DISPLAYS * COLUMNS) {
 					rising[c] -= (5 - (c < column ? column - c : c - column)) * (4 + m.speed / 24);
 				}
 			}
 			m.phase = 30 + random(200);
+			continue;
+		}
+		if (!(displays >> d & 1)) {
 			continue;
 		}
 		uint8_t *grid = lightOf(d);
@@ -622,6 +690,7 @@ void LiveClock::flipRow(uint8_t d, int16_t y, uint16_t *pixels) {
 	int16_t source = away;		// How far from the middle on the card
 	int16_t shade = upper ? 104 - away / 5 : 58 + away / 5;	// Lit from above
 	bool falling = false;
+	shade -= shade * clarity / 160;
 	if (at < FLIP_FRAMES) {
 		int16_t height = CARD_HALF * flipHeights[at] >> 8;
 		bool first = at < FLIP_LEVEL;		// The upper half is falling
@@ -655,7 +724,8 @@ void LiveClock::flipRow(uint8_t d, int16_t y, uint16_t *pixels) {
 	// What's on it. Its light and dark follow the card's.
 	const uint8_t *spans = cardRow(glyph, upper ? CARD_MIDDLE - source : CARD_MIDDLE + source);
 	if (spans != nullptr) {
-		uint16_t ink = colors[150 + shade * 105 / 127];
+		uint8_t bright = 150 + shade * 105 / 127;
+		uint16_t ink = colors[bright + (255 - bright) * clarity / 100];
 		for (uint8_t n = *spans++; n > 0; n--, spans += 2) {
 			for (int16_t x = spans[0]; x < spans[1]; x++) {
 				pixels[x] = ink;
@@ -744,11 +814,11 @@ void LiveClock::stepCode(uint8_t d) {
 
 	for (uint16_t i = 0; i < t.columns * t.rows; i++) {
 		uint8_t &v = level[i];
-		uint8_t fades = mask[i] ? 30 : 12;
+		uint8_t fades = mask[i] ? 30 + clarity / 5 : 12 - clarity / 14;
 		v = v > 1 + v / fades ? v - 1 - v / fades : 0;
 		uint32_t chance = random(1024);
-		if (v < (mask[i] ? 130 : 60) && chance < (mask[i] ? 90 : 4)) {
-			v = (mask[i] ? 160 : 90) + random(70);
+		if (v < (mask[i] ? 130 : 60) && chance < (mask[i] ? 90 + clarity * 2 : 4)) {
+			v = (mask[i] ? 160 + clarity / 4 : 90 - clarity / 3) + random(70);
 			kind[i] = random(CHARACTERS);
 		} else if (chance > 1008) {
 			kind[i] = random(CHARACTERS);
@@ -765,7 +835,7 @@ void LiveClock::stepCode(uint8_t d) {
 		at += speed;
 		int16_t row = at >> 4;
 		if (row != before && row >= 0 && row < t.rows) {
-			level[row * t.columns + c] = 255;
+			level[row * t.columns + c] = mask[row * t.columns + c] ? 255 : 255 - clarity * 3 / 2;
 			kind[row * t.columns + c] = random(CHARACTERS);
 		}
 	}
@@ -777,9 +847,10 @@ void LiveClock::stepConsole(uint8_t d) {
 	const uint16_t all = t.columns * t.rows;
 	uint8_t *level = lightOf(d), *mask = level + MOST_TILES, *on = mask + MOST_TILES;
 
-	for (uint8_t n = 0; n < 26; n++) {
+	uint8_t decide = 26 + (morph[d] > 0 ? clarity : 0);
+	for (uint8_t n = 0; n < decide; n++) {
 		uint16_t i = random(all);
-		on[i] = random(100) < (mask[i] ? 86 : 15);
+		on[i] = random(100) < (mask[i] ? 86u + clarity / 7 : 15u - clarity / 8);
 	}
 	for (uint16_t i = 0; i < all; i++) {
 		level[i] = on[i] ? 255 : level[i] * 5 / 8;
@@ -787,7 +858,7 @@ void LiveClock::stepConsole(uint8_t d) {
 	int16_t scan = (int16_t)(frame % 260) - d * t.columns;
 	if (scan >= 0 && scan < t.columns) {
 		for (uint8_t row = 0; row < t.rows; row++) {
-			if (random(3) == 0) {
+			if (random(3 + clarity / 8) == 0) {
 				level[row * t.columns + scan] = 255;
 			}
 		}
@@ -948,9 +1019,42 @@ void LiveClock::moveMotes() {
 }
 
 void LiveClock::step() {
-	frame++;
+	const uint8_t all = (1 << DISPLAYS) - 1;
+	uint8_t percent = style == FLIP && speed < 50 ? 50 : speed;		// A card is down before the next second
+	uint8_t changing = 0;
+	for (uint8_t d = 0; d < DISPLAYS; d++) {
+		changing |= morph[d] > 0 ? 1 << d : 0;
+	}
+
+	uint16_t now = due + percent;
+	uint8_t moved = now >= 100 ? all : changing;
+	if (now < 100 && changing && style != FLIP) {
+		advance(changing, false);
+	}
+	for (; now >= 100; now -= 100) {
+		advance(all, true);
+	}
+	due = now;
+
+	// Between two steps the light goes from the one to the other
+	for (uint8_t d = 0; d < DISPLAYS; d++) {
+		if (moved >> d & 1) {
+			eased[d] = 0;
+		}
+		ease[d] = changing >> d & 1 || due + percent > 100 ? 100 : due + percent;
+	}
+}
+
+// Moves some displays on by a step. With everything, what goes past all of them too.
+void LiveClock::advance(uint8_t displays, bool everything) {
+	if (everything) {
+		frame++;
+	}
 
 	if (style == FLIP) {
+		for (uint8_t &m : morph) {
+			m = 0;
+		}
 		for (uint8_t &f : flip) {
 			if (f < FLIP_FRAMES) {
 				f++;
@@ -960,11 +1064,14 @@ void LiveClock::step() {
 	}
 	if (isTiled()) {
 		for (uint8_t d = 0; d < DISPLAYS; d++) {
-			if (glyphs[d] == NONE) {
+			if (glyphs[d] == NONE || !(displays >> d & 1)) {
 				continue;
 			}
 			if (!masked[d]) {
 				maskTiles(d);
+			}
+			if (morph[d] > 0) {
+				morph[d]--;
 			}
 			if (style == CODE) {
 				stepCode(d);
@@ -975,9 +1082,11 @@ void LiveClock::step() {
 		return;
 	}
 	if (isLiquid()) {
-		moveSurface();
+		if (everything) {
+			moveSurface();
+		}
 		for (uint8_t d = 0; d < DISPLAYS; d++) {
-			if (glyphs[d] == NONE) {
+			if (glyphs[d] == NONE || !(displays >> d & 1)) {
 				continue;
 			}
 			uint8_t *grid = lightOf(d);
@@ -992,12 +1101,12 @@ void LiveClock::step() {
 			moveParticles(d);
 			drawPool(d);
 		}
-		moveDrops();
+		moveDrops(displays, everything);
 		return;
 	}
 
 	for (uint8_t d = 0; d < DISPLAYS; d++) {
-		if (glyphs[d] == NONE) {
+		if (glyphs[d] == NONE || !(displays >> d & 1)) {
 			continue;
 		}
 		if (style == FIRE) {
@@ -1016,7 +1125,46 @@ void LiveClock::step() {
 		}
 		moveParticles(d);
 	}
-	moveMotes();
+	if (everything) {
+		moveMotes();
+	}
+}
+
+// How near each cell is to the digit's strokes: 255 on them, 0 from 11 pixels away
+void LiveClock::findNear(uint8_t d) {
+	uint8_t *near = nearOf(d);
+	for (int16_t i = 0; i < COLUMNS * ROWS; i++) {
+		near[i] = 0;
+	}
+	masked[d] = true;
+	const uint8_t (*points)[2] = livePoints(shapes[d]);
+	for (uint8_t p = 0; points != nullptr && p < LIVE_POINTS; p++) {
+		int16_t column = points[p][0] / CELL, row = points[p][1] / CELL;
+		for (int16_t r = row - 4; r <= row + 4; r++) {
+			for (int16_t c = column - 4; c <= column + 4; c++) {
+				if (r < 0 || r >= ROWS || c < 0 || c >= COLUMNS) {
+					continue;
+				}
+				int16_t dx = c * CELL - points[p][0], dy = r * CELL - points[p][1];
+				int16_t away = dx * dx + dy * dy;
+				int16_t v = away <= 25 ? 255 : away < 121 ? 255 * (121 - away) / 96 : 0;
+				uint8_t &cell = near[r * COLUMNS + c];
+				cell = v > cell ? v : cell;
+			}
+		}
+	}
+}
+
+// The light as clarity has it: at least so much on the digit, once it's there, and less of it elsewhere
+uint8_t LiveClock::clearer(uint8_t d, uint8_t v, uint8_t near, bool pool) const {
+	if (near < 255 && !pool) {
+		v -= (uint32_t)v * clarity * (255 - near) / 30000;		// 85% less at most
+	}
+	uint32_t least = (uint32_t)near * clarity * (MORPH_FRAMES - morph[d]) * 9 / (MORPH_FRAMES * 1000);	// Up to 229
+	if (glyphs[d] == ' ' && !isLiquid()) {
+		least /= 4;
+	}
+	return v > least ? v : least;
 }
 
 void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
@@ -1045,14 +1193,26 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 	int16_t rows = bottom / CELL;
 	const int16_t enough = liquid ? 2 : 7;
 
+	// How far to go from what's shown to the last step
+	int16_t part = eased[d] < 100 ? (int16_t)(ease[d] - eased[d]) * 256 / (100 - eased[d]) : 256;
+	part = all || part > 256 ? 256 : part;
+	eased[d] = ease[d];
+	if (clarity > 0 && !masked[d]) {
+		findNear(d);
+	}
+	const uint8_t *near = nearOf(d);
+
 	for (int16_t row = 0; row < ROWS; row++) {
 		uint64_t here = 0;
 		for (int16_t c = 0; c < COLUMNS; c++) {
 			int16_t v = now[row * COLUMNS + c];
+			if (clarity > 0) {
+				v = clearer(d, v, near[row * COLUMNS + c], liquid && row >= ROWS - 12);
+			}
 			uint8_t &s = old[row * COLUMNS + c];
-			int16_t change = v - s;
-			if (all || change > enough || change < -enough || (v < 4 && s != v)) {
-				s = v;
+			int16_t change = (v - s) * part / 256;
+			if (all || change > enough || change < -enough || (part == 256 && v < 4 && s != v)) {
+				s += change;
 				here |= 1ULL << c;
 			}
 		}

@@ -6,6 +6,7 @@
  *
  * window.FacePack.supported   false in browsers without DecompressionStream (then show no previews)
  * window.FacePack.load(url)   Promise of a Map: image name without .bmp -> { blob, width, height, bitDepth, bytes }
+ *                             (with .live set to true if it's a live face)
  * window.FacePack.forget(url) drops a cached set, e.g. after it was uploaded again
  * window.FacePack.readTar(u8) the tar reader on its own
  */
@@ -47,6 +48,9 @@ window.FacePack = window.FacePack || (function () {
 			var data = tar.subarray(pos + 512, pos + 512 + size);
 			pos += 512 + Math.ceil(size / 512) * 512;
 
+			if (/(^|\/)live\.txt$/.test(full)) {
+				images.live = true;	// The clock draws this face itself: the images are stills
+			}
 			// Regular files only. The clock keeps just the file name, so do the same with "./" and folders.
 			if ((type === '0' || type === '\0') && /\.bmp$/i.test(full)) {
 				var base = full.split('/').pop();

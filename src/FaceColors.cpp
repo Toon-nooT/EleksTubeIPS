@@ -26,34 +26,41 @@ namespace FaceColors {
     }
   }
 
-  void get(const String &face, uint16_t &hue, uint8_t &strength) {
+  FaceLook get(const String &face) {
+    FaceLook look;
     xSemaphoreTake(mutex, portMAX_DELAY);
     JsonDocument doc;
     load(doc);
     JsonArray color = doc[face];
-    hue = color[0] | 0;
-    strength = color[1] | 0;
+    look.hue = color[0] | 0;
+    look.strength = color[1] | 0;
+    look.speed = color[2] | 100;
+    look.readability = color[3] | 0;
     xSemaphoreGive(mutex);
+    return look;
   }
 
-  bool set(const String &face, uint16_t hue, uint8_t strength) {
-    hue %= 360;
-    if (strength > 100) {
-      strength = 100;
-    }
+  bool set(const String &face, const FaceLook &look) {
+    uint16_t hue = look.hue % 360;
+    uint8_t strength = look.strength > 100 ? 100 : look.strength;
+    bool changes = FaceColor::changes(hue, strength) || look.moves();
 
     xSemaphoreTake(mutex, portMAX_DELAY);
     JsonDocument doc;
     load(doc);
-    if (!FaceColor::changes(hue, strength) && !doc[face].is<JsonArray>()) {
+    if (!changes && !doc[face].is<JsonArray>()) {
       xSemaphoreGive(mutex);
       return true;  // Nothing to take away
     }
 
-    if (FaceColor::changes(hue, strength)) {
+    if (changes) {
       JsonArray color = doc[face].to<JsonArray>();
       color.add(hue);
       color.add(strength);
+      if (look.moves()) {
+        color.add(look.speed);
+        color.add(look.readability);
+      }
     } else {
       doc.remove(face);
     }

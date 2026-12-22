@@ -13,7 +13,7 @@
  * It's shown smoothed, and only where it changed: a full picture for each display would be six 64.8 KB
  * pushes, about 80 ms, for every frame.
  *
- * Two kinds of style do something else. In the liquids, mercury and goo, the grid holds how much liquid there
+ * Two kinds of style do something else. In the liquids, mercury, goo and ferro, the grid holds how much liquid there
  * is: the particles are blobs of it that melt together, and it's drawn with the light falling on its surface.
  * It drips into a pool whose waves go on from display to display. And flip draws the cards of a split-flap
  * clock, pixel by pixel, as they fall.
@@ -27,7 +27,7 @@
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -36,14 +36,22 @@ public:
 	static const int16_t WIDTH = 135, HEIGHT = 240;
 	static const uint8_t FRAME_MS = 40;
 
-	// For the light of all displays: what it is, and what the displays show of it
+	// For the light of all displays: what it is, what the displays show of it, and where the digits are
 	static const int16_t CELL = 3, COLUMNS = WIDTH / CELL, ROWS = HEIGHT / CELL;
-	static const size_t BUFFER_SIZE = 2 * DISPLAYS * COLUMNS * ROWS;
+	static const size_t BUFFER_SIZE = 3 * DISPLAYS * COLUMNS * ROWS;
 
 	// Draws w x h pixels at x, y on the display being rendered. They're ready to send: high byte first.
 	typedef void (*Push)(void *context, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels);
 
 	void begin(Style style, uint8_t *buffer, uint32_t seed);
+
+	// How fast everything moves, 25 to 200 percent. A digit takes no longer to change when that's slow.
+	static const uint8_t SLOWEST = 25, FASTEST = 200;
+	void setSpeed(uint8_t percent) { speed = percent < SLOWEST ? SLOWEST : percent > FASTEST ? FASTEST : percent; }
+
+	// How much easier the digits are to read than the style has them, 0 to 100: they're filled in, and what's
+	// around them is dimmed
+	void setClarity(uint8_t percent) { clarity = percent > 100 ? 100 : percent; }
 
 	// Something else used the buffer: the light starts from dark, but the particles are where they were
 	void bufferLost();
@@ -85,6 +93,7 @@ private:
 		int16_t x;			// From the left of the first display
 		int16_t y;
 		uint8_t phase, speed;
+		int16_t to;			// Where a drop that rises ends
 	};
 
 	Style style = AURORA;
@@ -105,8 +114,16 @@ private:
 	uint8_t flipDrawn[DISPLAYS] = {};
 	bool masked[DISPLAYS] = {};		// The buffer has which tiles are in the digit
 	uint32_t seed = 1;
+	uint8_t speed = 100, clarity = 0;
+	uint8_t due = 0;				// Of the next step, in percent
+	uint8_t eased[DISPLAYS] = {};	// How much of the last step a display shows, and how much it has to
+	uint8_t ease[DISPLAYS] = {};
 
 	uint8_t* lightOf(uint8_t display) { return light + (size_t)display * COLUMNS * ROWS; }
+	uint8_t* nearOf(uint8_t display) { return light + (size_t)(2 * DISPLAYS + display) * COLUMNS * ROWS; }
+	void advance(uint8_t displays, bool everything);
+	void findNear(uint8_t display);
+	uint8_t clearer(uint8_t display, uint8_t v, uint8_t near, bool pool) const;
 	uint32_t random(uint32_t below);
 	static int16_t wave(uint8_t angle);
 	uint8_t curtain(int32_t x) const;
@@ -122,11 +139,12 @@ private:
 	void drawDune(uint8_t display);
 	void drawBubbles(uint8_t display);
 	void moveParticles(uint8_t display);
-	bool isLiquid() const { return style == MERCURY || style == GOO; }
+	bool isLiquid() const { return style == MERCURY || style == GOO || style == FERRO; }
 	void moveSurface();
 	void drawPool(uint8_t display);
-	void addBlob(uint8_t *grid, int16_t x, int16_t y);
-	void moveDrops();
+	void addBlob(uint8_t *grid, int16_t x, int16_t y, uint8_t much = 13);
+	void addSpike(uint8_t *grid, int16_t x, int16_t y, uint8_t much);
+	void moveDrops(uint8_t displays, bool move);
 	void flipRow(uint8_t display, int16_t y, uint16_t *pixels);
 	void renderFlip(uint8_t display, int16_t bottom, Push push, void *context);
 

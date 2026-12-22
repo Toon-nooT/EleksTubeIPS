@@ -7,6 +7,9 @@
  * The math is a copy of src/FaceColor.h, in whole numbers and in the same order, so the preview shows
  * the pixels the clock will. Change both or neither.
  *
+ * A live face, one the clock draws itself, also has a speed and a readability slider. While it's on, the
+ * clock follows the sliders before anything is saved.
+ *
  * window.FaceColor.apply(r5, g6, b5, shift, strength)   one RGB565 pixel's parts -> (r5 << 11) | (g6 << 5) | b5
  * window.FaceColor.recolor(rgba, hue, strength)          a canvas's pixels, in place
  * window.FaceColor.colorOf(face)                         [hue, strength] saved for a face, or null
@@ -115,7 +118,7 @@
 
 	// ---- The Files page ----
 
-	var colors = {};	// face -> [hue, strength], from /ips/face_colors.json
+	var colors = {};	// face -> [hue, strength], and [.., speed, readability] of a live one, from /ips/face_colors.json
 	var loaded = null;
 
 	math.colorOf = function (face) {
@@ -189,7 +192,34 @@
 	// ---- The popup ----
 
 	var DIGITS = ['1', '2', '3', '4', '5', '6'];
-	var popup = { face: null, url: null, images: null, pending: false };
+	var popup = { face: null, url: null, images: null, pending: false, live: false, timer: null, tried: false };
+
+	function moves(c) {
+		return c.length > 2 && (c[2] !== 100 || c[3] !== 0);
+	}
+
+	function request(c) {
+		var data = { name: popup.face, hue: c[0], strength: c[1] };
+		if (c.length > 2) {
+			data.speed = c[2];
+			data.readability = c[3];
+		}
+		return data;
+	}
+
+	// Has the clock show what the sliders say, without saving it. Not for every pixel they move.
+	function tryOut() {
+		if (!popup.live || popup.timer) {
+			return;
+		}
+		popup.timer = setTimeout(function () {
+			popup.timer = null;
+			if (popup.live) {
+				popup.tried = true;
+				$.post('/face_color', $.extend(request(sliders()), { 'try': 1 }));
+			}
+		}, 250);
+	}
 
 	function decode(entry) {
 		return new Promise(function (resolve, reject) {
@@ -210,7 +240,11 @@
 	}
 
 	function sliders() {
-		return [parseInt($('#face_color_hue').val(), 10) || 0, parseInt($('#face_color_strength').val(), 10) || 0];
+		var c = [parseInt($('#face_color_hue').val(), 10) || 0, parseInt($('#face_color_strength').val(), 10) || 0];
+		if (popup.live) {
+			c.push(parseInt($('#face_color_speed').val(), 10) || 100, parseInt($('#face_color_readability').val(), 10) || 0);
+		}
+		return c;
 	}
 
 	// The six digits at their real size on black, recoloured the way the clock will, then blended
@@ -254,21 +288,30 @@
 	function setSliders(c) {
 		$('#face_color_hue').val(c ? c[0] : 0).slider('refresh');
 		$('#face_color_strength').val(c ? c[1] : 0).slider('refresh');
+		$('#face_color_speed').val(c && c.length > 2 ? c[2] : 100).slider('refresh');
+		$('#face_color_readability').val(c && c.length > 2 ? c[3] : 0).slider('refresh');
 	}
 
 	function open(face, file) {
 		popup.face = face;
 		popup.url = '/ips/faces/' + encodeURIComponent(file);
 		popup.images = null;
+		popup.live = popup.tried = false;
+		$('#face_color_live').hide();
 		$('#face_color_name').text(face);
 		$('#face_color_error').text('');
 		$('#face_color_preview').attr('width', 1).attr('height', 1);
 		$('#face_color_loading').show();
-		setSliders(math.colorOf(face));
+		setSliders(colors[face]);
 		$('#face_color_popup').popup('open');
 
 		var url = popup.url;
 		root.FacePack.load(url).then(function (images) {
+			if (popup.url === url && images.live) {
+				popup.live = true;
+				$('#face_color_live').show();
+				$('#face_color_popup').popup('reposition', { positionTo: 'window' });
+			}
 			var names = DIGITS.filter(function (n) { return images.has(n); });
 			return Promise.all(names.map(function (n) { return decode(images.get(n)); }));
 		}).then(function (images) {
@@ -293,10 +336,11 @@
 		$.ajax({
 			url: '/face_color',
 			type: 'POST',
-			data: { name: face, hue: c[0], strength: c[1] },
+			data: request(c),
 			cache: false
 		}).done(function () {
-			if (changes(c[0], c[1])) {
+			popup.tried = false;
+			if (changes(c[0], c[1]) || moves(c)) {
 				colors[face] = c;
 			} else {
 				delete colors[face];
@@ -329,9 +373,16 @@
 
 	// Delegated, so they work whenever jQuery Mobile builds the page and its widgets
 	$(document).on('change input', '#face_color_hue, #face_color_strength', redraw);
+	$(document).on('change input', '#face_color_popup input[type=range], #face_color_popup input[type=number]', tryOut);
 	$(document).on('click', '#face_color_save', function () { save(sliders()); });
-	$(document).on('click', '#face_color_reset', function () { setSliders(null); redraw(); });
+	$(document).on('click', '#face_color_reset', function () { setSliders(null); redraw(); tryOut(); });
 	$(document).on('popupafterclose', '#face_color_popup', function () {
+		if (popup.tried) {	// Closed without saving: back to how it was
+			$.post('/face_color', { name: popup.face, 'try': 0 });
+		}
+		clearTimeout(popup.timer);
+		popup.timer = null;
+		popup.live = popup.tried = false;
 		popup.face = popup.url = popup.images = null;
 	});
 	$(document).on('change', "input[name='file_set']", decorateAll);
