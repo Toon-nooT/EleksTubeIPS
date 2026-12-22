@@ -45,6 +45,9 @@ static const Look looks[LiveClock::STYLES] = {
 	// Black and glossy, in a clear liquid with a light behind it
 	{ "ferro", 0, 0, 0, 9, { { 0, 236, 232, 220 }, { 1, 34, 34, 40 }, { 90, 4, 4, 6 }, { 150, 10, 10, 14 },
 		{ 186, 34, 36, 46 }, { 214, 96, 102, 120 }, { 238, 214, 222, 236 }, { 255, 255, 255, 255 } } },
+	// Blue-white LEDs, and from 128 the red ones around them, each from the circuit board to its brightest
+	{ "supercomputer", 0, 0, 0, 0, { { 0, 1, 2, 12 }, { 36, 6, 18, 84 }, { 84, 30, 84, 236 }, { 127, 226, 240, 255 },
+		{ 128, 1, 2, 12 }, { 176, 120, 8, 8 }, { 220, 255, 44, 24 }, { 255, 255, 176, 150 } } },
 };
 
 static bool same(const char *a, const char *b) {
@@ -757,8 +760,9 @@ void LiveClock::renderFlip(uint8_t d, int16_t bottom, Push push, void *context) 
 	}
 }
 
-const LiveClock::Tiles LiveClock::codeTiles = { 6, 8, 22, 30, 1 };
-const LiveClock::Tiles LiveClock::consoleTiles = { 8, 8, 16, 30, 3 };
+const LiveClock::Tiles LiveClock::codeTiles = { 6, 8, 22, 30, 1, 0 };
+const LiveClock::Tiles LiveClock::consoleTiles = { 8, 8, 16, 30, 3, 0 };
+const LiveClock::Tiles LiveClock::blinkerTiles = { 9, 8, 14, 30, 2, 4 };
 
 // Which tiles are in the digit: those near its strokes
 void LiveClock::maskTiles(uint8_t d) {
@@ -780,7 +784,7 @@ void LiveClock::maskTiles(uint8_t d) {
 				continue;
 			}
 			for (uint8_t column = 0; column < t.columns; column++) {
-				int16_t dx = t.left + column * t.width + t.width / 2 - points[p][0];
+				int16_t dx = t.x(column, row) + t.width / 2 - points[p][0];
 				if (dx * dx + dy * dy <= reach) {
 					mask[row * t.columns + column] = 1;
 				}
@@ -865,6 +869,42 @@ void LiveClock::stepConsole(uint8_t d) {
 	}
 }
 
+// A panel full of flashing LEDs, the kind with a chip inside that makes it blink. No two chips are equally
+// fast, so they drift apart and what they show together never comes back. Those in the digit are on for more
+// of each blink.
+void LiveClock::stepBlinkers(uint8_t d) {
+	const Tiles &t = blinkerTiles;
+	uint8_t *level = lightOf(d), *mask = level + MOST_TILES;
+	const uint8_t in = 212 + clarity * 2 / 5, out = 58 - clarity / 2;
+	for (uint16_t i = 0; i < t.columns * t.rows; i++) {
+		uint32_t chip = (i + d * 431 + 1) * 2654435761u;
+		chip ^= chip >> 15;
+		uint16_t pace = 120 + (chip & 127);		// A blink takes 0.7 to 1.4 seconds
+		uint8_t at = (frame * (uint32_t)pace >> 4) + (chip >> 8);
+		level[i] = at < (mask[i] ? in : out) ? 255 : level[i] / 2;
+	}
+}
+
+// How much of an LED's light there is on each pixel around it, of 16
+static const uint8_t blinker[8][9] = {
+	{ 1, 1, 2, 3, 3, 3, 2, 1, 1 }, { 1, 3, 8, 12, 13, 12, 8, 3, 1 }, { 2, 8, 14, 16, 16, 15, 13, 8, 2 },
+	{ 3, 12, 16, 16, 16, 16, 14, 12, 3 }, { 3, 12, 16, 16, 16, 15, 14, 12, 3 }, { 2, 8, 13, 15, 15, 14, 13, 8, 2 },
+	{ 1, 3, 8, 12, 12, 12, 8, 3, 1 }, { 1, 1, 2, 3, 3, 3, 2, 1, 1 },
+};
+
+// All displays are one panel, with red LEDs around it that don't blink
+void LiveClock::drawBlinker(uint8_t d, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels) {
+	const Tiles &t = blinkerTiles;
+	bool edge = row == 0 || row == t.rows - 1 || (d == 0 && column == 0) || (d == DISPLAYS - 1 && column == t.columns - 1);
+	const uint16_t *ramp = colors + (edge ? 128 : 0);
+	uint8_t bright = edge ? 112 : 29 + state * 14;		// Off, it still catches some light
+	for (uint8_t y = 0; y < t.height; y++) {
+		for (uint8_t x = 0; x < t.width; x++) {
+			*pixels++ = ramp[blinker[y][x] * bright >> 4];
+		}
+	}
+}
+
 void LiveClock::drawCharacter(uint8_t state, uint16_t *pixels) {
 	const Tiles &t = codeTiles;
 	uint16_t ink = colors[(state & 7) * 255 / 7];
@@ -912,9 +952,9 @@ void LiveClock::renderTiles(uint8_t d, int16_t bottom, Push push, void *context)
 		for (uint16_t &p : pixels) {
 			p = colors[0];
 		}
-		int16_t right = t.left + t.columns * t.width;
 		for (int16_t y = 0; y < bottom; y++) {
-			push(context, 0, y, t.left, 1, pixels);
+			int16_t left = t.x(0, y / t.height), right = left + t.columns * t.width;
+			push(context, 0, y, left, 1, pixels);
 			push(context, right, y, WIDTH - right, 1, pixels);
 		}
 	}
@@ -933,10 +973,12 @@ void LiveClock::renderTiles(uint8_t d, int16_t bottom, Push push, void *context)
 			old[i] = state;
 			if (style == CODE) {
 				drawCharacter(state, pixels);
+			} else if (style == SUPERCOMPUTER) {
+				drawBlinker(d, column, row, state, pixels);
 			} else {
 				drawLamp(d, column, row, state, pixels);
 			}
-			push(context, t.left + column * t.width, row * t.height, t.width, h, pixels);
+			push(context, t.x(column, row), row * t.height, t.width, h, pixels);
 		}
 	}
 }
@@ -1075,6 +1117,8 @@ void LiveClock::advance(uint8_t displays, bool everything) {
 			}
 			if (style == CODE) {
 				stepCode(d);
+			} else if (style == SUPERCOMPUTER) {
+				stepBlinkers(d);
 			} else {
 				stepConsole(d);
 			}
