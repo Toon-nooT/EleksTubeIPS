@@ -7,7 +7,7 @@
 #include <TFT_eSPI.h>
 #include "ChipSelect.h"
 #include "DigitalRainAnimation.h"
-#include "AuroraClock.h"
+#include "LiveClock.h"
 
 #define TFT_PWM_CHANNEL 0
 #define TFT_PWM_FREQ 20000   // PWM frequency for TFT dimming (Hz)
@@ -76,10 +76,13 @@ public:
 
   void animateRain();
 
-  // A live clock face draws its digits itself, moving all the time, instead of from images: "aurora", or
-  // anything else for images. It's one if its .tar.gz has a live.txt that says so, see checkLiveFace().
+  // A live clock face draws its digits itself, moving all the time, instead of from images. It's one if
+  // its .tar.gz has a live.txt with the name of a LiveClock style, see checkLiveFace(). Any other name is
+  // for a face with images.
   void setLiveFace(const String &name);
-  bool isLiveFace()                  { return aurora != NULL; }
+  bool isLiveFace()                  { return live != NULL; }
+  // How fast that goes, for the Info page: empty without a live face
+  const String& getLiveSpeed()       { return liveSpeed; }
   // Draws its next frame, if one is due. Call it often.
   void animateLiveFace();
 
@@ -117,12 +120,17 @@ public:
   bool setFaceColor(uint16_t hue, uint8_t strength);
 
 private:
-  AuroraClock *aurora = NULL;     // Only while a live face is in use: it's 13 KB
+  LiveClock *live = NULL;       // Only while a live face is in use: it's 13 KB
   bool liveBufferUsed = false;    // By something else than the live face
   bool liveRecolor = false;
   uint8_t liveDimming = 0;
   int16_t liveBottom[NUM_DIGITS];
   unsigned long liveFrame = 0;
+  LiveClock::Style liveStyle = LiveClock::STYLES;
+  uint32_t liveMicros = 0;        // What drawing one display takes, on average
+  uint16_t liveFrames = 0, liveDrawn = 0;    // Since liveSince
+  unsigned long liveSince = 0;
+  String liveSpeed;
   bool showLiveDigit(uint8_t digit);
   bool hasStatusOn(uint8_t digit);
   static void pushLive(void *tfts, int16_t x, int16_t y, int16_t w, int16_t h, const uint16_t *pixels);
