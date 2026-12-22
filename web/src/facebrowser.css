@@ -1,0 +1,357 @@
+/* Browsing a collection of clock faces, see facebrowser.js. Colours are theme.css's. */
+html.fb-shown body {
+    overflow: hidden;
+}
+
+#face_browser {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg, #eee);
+    color: var(--text, #111);
+    font-family: var(--font, sans-serif);
+    font-size: 15px;
+}
+
+#face_browser [hidden] {
+    display: none !important;
+}
+
+#face_browser p,
+#face_browser h2,
+#face_browser h3 {
+    margin: 0;
+}
+
+#face_browser button,
+#face_browser select,
+#face_browser input[type=search] {
+    box-sizing: border-box;
+    min-height: 38px;
+    margin: 0;
+    padding: 6px 14px;
+    border: 1px solid var(--line, #ccc);
+    border-radius: 10px;
+    background: var(--field, #fff);
+    color: var(--text, #111);
+    font: inherit;
+}
+
+#face_browser button {
+    cursor: pointer;
+}
+
+#face_browser button:hover:not(:disabled) {
+    background: var(--hover, #eef);
+}
+
+#face_browser button:disabled {
+    opacity: .45;
+    cursor: default;
+}
+
+#face_browser :focus-visible {
+    outline: 2px solid var(--accent, #0855b1);
+    outline-offset: 2px;
+}
+
+#face_browser button.fb-main,
+#face_browser button.fb-main:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--accent-fill, #0855b1);
+    color: var(--on-accent, #fff);
+    font-weight: 600;
+}
+
+#face_browser .fb-head,
+#face_browser .fb-row,
+#face_browser .fb-bar,
+#face_browser .fb-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+#face_browser .fb-head {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line, #ccc);
+}
+
+#face_browser .fb-head h2 {
+    flex: 1 1 180px;
+    font-size: 18px;
+}
+
+#face_browser .fb-close {
+    padding: 0 12px;
+    font-size: 22px;
+}
+
+#face_browser .fb-filters {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--line, #ccc);
+}
+
+#face_browser input[type=search] {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+#face_browser .fb-row select {
+    max-width: 230px;
+}
+
+#face_browser .fb-count,
+#face_browser .fb-about,
+#face_browser .fb-status,
+#face_browser .fb-none,
+#face_browser .fb-start {
+    color: var(--muted, #555);
+}
+
+#face_browser .fb-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    max-height: 32vh;
+    margin-top: 8px;
+    overflow: auto;
+}
+
+#face_browser button.fb-chip,
+#face_browser button.fb-more {
+    min-height: 30px;
+    padding: 3px 11px;
+    border-radius: 15px;
+    font-size: 13px;
+}
+
+#face_browser button.fb-more {
+    border-color: transparent;
+    background: none;
+    color: var(--accent, #0855b1);
+}
+
+#face_browser .fb-chip small {
+    margin-left: 6px;
+    color: var(--muted, #555);
+}
+
+#face_browser button.fb-chip.fb-on {
+    border-color: transparent;
+    background: var(--accent, #0855b1);
+    color: var(--surface, #fff);
+}
+
+#face_browser .fb-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+#face_browser .fb-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 12px;
+    margin: 0;
+    padding: 14px;
+    list-style: none;
+}
+
+#face_browser .fb-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 2px solid var(--line, #ccc);
+    border-radius: 12px;
+    background: var(--surface, #fff);
+    content-visibility: auto;
+    contain-intrinsic-size: auto 150px;
+}
+
+#face_browser .fb-card.fb-selected {
+    border-color: var(--accent, #0855b1);
+}
+
+#face_browser button.fb-picture {
+    display: block;
+    width: 100%;
+    aspect-ratio: 364 / 128;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: #000 !important;
+}
+
+#face_browser .fb-picture img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+#face_browser .fb-picture img:not([src]) {
+    visibility: hidden;
+}
+
+#face_browser .fb-broken .fb-picture::after {
+    content: "No preview";
+    color: #999;
+}
+
+#face_browser .fb-card label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 8px 10px 0;
+    font-size: 15px;
+    cursor: pointer;
+}
+
+#face_browser .fb-card input {
+    position: static;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--accent, #0855b1);
+}
+
+#face_browser .fb-name {
+    overflow-wrap: anywhere;
+}
+
+#face_browser .fb-about {
+    padding: 2px 10px 9px 36px;
+    font-size: 12.5px;
+}
+
+#face_browser .fb-there .fb-about {
+    color: var(--accent, #0855b1);
+}
+
+#face_browser .fb-start,
+#face_browser .fb-none {
+    max-width: 520px;
+    margin: 0 auto;
+    padding: 40px 20px;
+    line-height: 1.5;
+}
+
+#face_browser .fb-start p + p {
+    margin-top: 12px;
+}
+
+#face_browser .fb-foot {
+    border-top: 1px solid var(--line, #ccc);
+    background: var(--surface, #fff);
+}
+
+#face_browser .fb-foot:not(:has(.fb-bar:not([hidden]), .fb-status:not(:empty))) {
+    display: none;
+}
+
+#face_browser .fb-status:not(:empty) {
+    padding: 8px 14px 0;
+}
+
+#face_browser progress {
+    display: block;
+    width: calc(100% - 28px);
+    margin: 8px 14px 0;
+    accent-color: var(--accent, #0855b1);
+}
+
+#face_browser .fb-bar {
+    padding: 10px 14px;
+}
+
+#face_browser .fb-bar p {
+    flex: 1 1 200px;
+}
+
+#face_browser .fb-warning:not(:empty) {
+    display: block;
+    color: var(--error, #c62f3c);
+}
+
+#face_browser .fb-one {
+    box-sizing: border-box;
+    width: min(94vw, 560px);
+    max-height: 94vh;
+    padding: 16px;
+    overflow: auto;
+    border: 1px solid var(--line, #ccc);
+    border-radius: 16px;
+    background: var(--surface, #fff);
+    color: var(--text, #111);
+}
+
+#face_browser .fb-one::backdrop {
+    background: rgba(0, 0, 0, .6);
+}
+
+#face_browser .fb-pictures {
+    margin: 10px 0;
+}
+
+#face_browser .fb-pictures canvas {
+    display: block;
+    width: 100%;
+}
+
+#face_browser .fb-buttons {
+    justify-content: flex-end;
+    margin-top: 14px;
+}
+
+/* A phone: one line of tags to scroll through, and more room for the faces */
+@media (max-width: 600px) {
+    #face_browser .fb-head h2 {
+        flex: 1 1 60%;
+    }
+
+    #face_browser .fb-close {
+        order: -1;
+        margin-left: auto;
+    }
+
+    #face_browser .fb-head h2 {
+        order: -2;
+    }
+
+    #face_browser .fb-row select {
+        flex: 1 1 30%;
+        min-width: 0;
+        padding: 6px;
+        font-size: 13px;
+    }
+
+    #face_browser input[type=search] {
+        flex-basis: 100%;
+    }
+
+    #face_browser .fb-filters .fb-tags:not(:has(.fb-more:last-child[data-all])) {
+        flex-wrap: nowrap;
+        padding-bottom: 4px;
+    }
+
+    #face_browser .fb-chip,
+    #face_browser .fb-more {
+        flex: none;
+    }
+
+    #face_browser .fb-list {
+        grid-template-columns: repeat(auto-fill, minmax(155px, 1fr));
+        gap: 8px;
+        padding: 8px;
+    }
+
+    #face_browser .fb-about {
+        padding-left: 10px;
+    }
+}
