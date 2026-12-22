@@ -57,6 +57,22 @@ static const Look looks[LiveClock::STYLES] = {
 		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
 	{ "nixie_bare", 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 },
 		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } },
+	// See setSceneColors()
+#define SCENE(name) { name, 0, 0, 0, 0, { { 0, 0, 0, 0 }, { 32, 0, 0, 0 }, { 64, 0, 0, 0 }, { 96, 0, 0, 0 }, \
+		{ 128, 0, 0, 0 }, { 160, 0, 0, 0 }, { 200, 0, 0, 0 }, { 255, 0, 0, 0 } } }
+	SCENE("terminal"),
+	SCENE("sandglass"),
+	SCENE("shoal"),
+	SCENE("blackhole"),
+	SCENE("cat"),
+	SCENE("zen"),
+	SCENE("pinart"),
+	SCENE("blockfall"),
+	SCENE("paint"),
+	SCENE("skyline"),
+	SCENE("jelly"),
+	SCENE("ufo"),
+#undef SCENE
 };
 
 static bool same(const char *a, const char *b) {
@@ -99,6 +115,11 @@ uint8_t LiveClock::curtain(int32_t x) const {
 	return v < 0 ? 0 : v > 255 ? 255 : v;
 }
 
+static_assert(LiveClock::POINTS == LIVE_POINTS, "See live-glyphs.mjs");
+const uint8_t (*LiveClock::pointsOf(char glyph))[2] {
+	return livePoints(glyph);
+}
+
 void LiveClock::begin(Style style, uint8_t *buffer, uint32_t seed) {
 	this->style = style;
 	this->seed = seed ? seed : 1;
@@ -121,6 +142,8 @@ void LiveClock::begin(Style style, uint8_t *buffer, uint32_t seed) {
 	}
 	if (isNixie()) {
 		beginNixie();
+	} else if (isScene()) {
+		beginScene();
 	}
 	resetColors();
 	useColors();
@@ -146,6 +169,13 @@ void LiveClock::setGlyph(uint8_t display, char glyph) {
 	}
 	glyphs[display] = glyph;
 	if (shapes[display] == ':' && (glyph == ':' || glyph == ' ')) {
+		return;
+	}
+	if (isScene()) {
+		flipFrom[display] = shapes[display];
+		changeScene(display);
+		shapes[display] = glyph;
+		morph[display] = 18;
 		return;
 	}
 	if (style == FLIP) {
@@ -215,6 +245,10 @@ uint16_t* LiveClock::resetColors() {
 	}
 	if (isNixie()) {
 		setNixieColors();
+		return colors;
+	}
+	if (isScene()) {
+		setSceneColors();
 		return colors;
 	}
 	const uint8_t (*stops)[4] = looks[style].stops;
@@ -1320,17 +1354,16 @@ int16_t LiveClock::wireY(uint8_t y) const {
 }
 
 // How far every cell is from the wire of a display's digit, and where the wires are of some that aren't lit
-void LiveClock::bendWire(uint8_t d) {
+void LiveClock::bendWire(uint8_t d, char glyph) {
 	masked[d] = true;
 	uint8_t *wire = wireOf(d), *unlit = unlitOf(d);
 	for (int16_t i = 0; i < WIRE_CELLS; i++) {
 		wire[i] = 255;
 	}
-	for (int16_t i = 0; i < WIRE_CELLS / 4; i++) {
+	for (int16_t i = 0; isNixie() && i < WIRE_CELLS / 4; i++) {
 		unlit[i] = 0;
 	}
 
-	char glyph = flip[d] < NIXIE_OUT ? flipFrom[d] : shapes[d];
 	const uint8_t (*points)[2] = livePoints(glyph);
 	for (uint8_t p = 0; points != nullptr && p < LIVE_POINTS; p++) {
 		uint8_t next = p + 1 < LIVE_POINTS ? p + 1 : p;
@@ -1361,6 +1394,10 @@ void LiveClock::bendWire(uint8_t d) {
 		for (int16_t i = 0; i < WIRE_CELLS; i++) {
 			wire[i] = wire[i] == 255 ? 255 : wire[i] > 10 ? wire[i] - 10 : 0;
 		}
+	}
+
+	if (!isNixie()) {
+		return;
 	}
 
 	// The others of the stack: 1 for one behind it, a little smaller, and 2 for one in front
@@ -1418,7 +1455,7 @@ uint8_t LiveClock::falling(uint8_t d, uint8_t column, uint8_t row) const {
 
 void LiveClock::renderNixie(uint8_t d, int16_t bottom, Push push, void *context) {
 	if (!masked[d]) {
-		bendWire(d);
+		bendWire(d, flip[d] < NIXIE_OUT ? flipFrom[d] : shapes[d]);
 		stale[d] = true;
 	}
 	if (!stale[d] && flip[d] >= NIXIE_FRAMES && burns[d] > 250 && ((frame >> 1) + d / 2) % 2 == 0) {
@@ -1634,6 +1671,10 @@ void LiveClock::advance(uint8_t displays, bool everything) {
 		frame++;
 	}
 
+	if (isScene()) {
+		stepScene(displays, everything);
+		return;
+	}
 	if (style == FLIP) {
 		for (uint8_t &m : morph) {
 			m = 0;
@@ -1782,6 +1823,10 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 	if (glyphs[d] == NONE) {
 		return;
 	}
+	if (isScene()) {
+		renderScene(d, bottom, push, context);
+		return;
+	}
 	if (style == FLIP) {
 		renderFlip(d, bottom, push, context);
 		return;
@@ -1798,6 +1843,11 @@ void LiveClock::render(uint8_t d, int16_t bottom, Push push, void *context) {
 		renderTiles(d, bottom, push, context);
 		return;
 	}
+	renderGrid(d, bottom, push, context);
+}
+
+// On its own, as it needs 1.5 KB of the task's stack, that the others then don't have to do without
+void LiveClock::renderGrid(uint8_t d, int16_t bottom, Push push, void *context) {
 	bool liquid = isLiquid();
 	const uint8_t *now = lightOf(d);
 	uint8_t *old = shown + (size_t)d * COLUMNS * ROWS;

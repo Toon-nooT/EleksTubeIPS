@@ -83,6 +83,8 @@ public:
   // for a face with images.
   void setLiveFace(const String &name);
   bool isLiveFace()                  { return live != NULL; }
+  // One that shows hours up to 24, whatever the setting is
+  bool isLiveFor24Hours();
   // How fast that goes, for the Info page: empty without a live face
   const String& getLiveSpeed()       { return liveSpeed; }
   // Draws its next frame, if one is due. Call it often.

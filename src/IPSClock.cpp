@@ -175,6 +175,7 @@ void IPSClock::loop() {
             // Display time: 
             else if (getTimeOrDate().value == TIME) {
                 uint8_t hour = now.tm_hour;
+                bool twelveHours = getHourFormat() && !tfts->isLiveFor24Hours();
 
                 // refresh starting on seconds
                 if (getFourDigitDisplay() == SIX) {
@@ -184,7 +185,7 @@ void IPSClock::loop() {
                     tfts->setDigit(MINUTES_TENS, digitToName[now.tm_min / 10], TFTs::yes);
                 } else {
                     if (getFourDigitDisplay() == FOUR) {
-                        if (getHourFormat()) {  // true == show am/pm indicator
+                        if (twelveHours) {  // true == show am/pm indicator
                             tfts->setDigit(SECONDS_ONES, hour < 12 ? "am" : "pm", TFTs::yes);
                         } else {
                             tfts->setDigit(SECONDS_ONES, "space", TFTs::yes);
@@ -203,7 +204,7 @@ void IPSClock::loop() {
                     }
                 }
 
-                if (getHourFormat()) {  // true = 12 hour display
+                if (twelveHours) {  // true = 12 hour display
                     if (now.tm_hour > 12) {
                         hour = now.tm_hour - 12;
                     } else if (now.tm_hour == 0) {

@@ -791,7 +791,10 @@ void TFTs::animateLiveFace() {
   if (live == NULL || !enabled || now - liveFrame < LiveClock::FRAME_MS) {
     return;
   }
-  liveFrame = now;
+  // What there wasn't time to draw is still stepped through, so that a slow face doesn't run slow
+  uint8_t steps = liveFrame == 0 ? 1 : (now - liveFrame) / LiveClock::FRAME_MS;
+  steps = steps > 4 ? 4 : steps;
+  liveFrame = steps < 4 && liveFrame != 0 ? liveFrame + steps * LiveClock::FRAME_MS : now;
 
   claim();
 #ifdef USE_DMA
@@ -821,7 +824,9 @@ void TFTs::animateLiveFace() {
     live->useColors();
   }
 
-  live->step();
+  for (uint8_t i = 0; i < steps; i++) {
+    live->step();
+  }
 
   static uint8_t half = 0;
   half ^= 1;
@@ -1218,6 +1223,10 @@ uint16_t TFTs::dimColor(uint16_t color) {
 
 void TFTs::setMonochromeColor(int color) {
   monochromeColor = color;
+}
+
+bool TFTs::isLiveFor24Hours() {
+  return live != NULL && LiveClock::isFor24Hours(liveStyle);
 }
 
 void TFTs::setLiveLook(uint8_t speed, uint8_t readability) {
