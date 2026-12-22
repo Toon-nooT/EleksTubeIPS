@@ -18,7 +18,7 @@
  * It drips into a pool whose waves go on from display to display. And flip draws the cards of a split-flap
  * clock, pixel by pixel, as they fall.
  *
- * And in code and console there's no digit drawn at all. The display is full of falling characters, or of a
+ * And in code, console and supercomputer there's no digit drawn at all. The display is full of falling characters, or of a
  * control panel's lamps, that go on and off by chance. Where the digit is that chance is higher: look
  * through your eyelashes, or from afar, and there it is.
  *
@@ -27,7 +27,7 @@
  */
 class LiveClock {
 public:
-	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, STYLES };
+	enum Style { AURORA, FIRE, STARS, RAIN, LIGHTNING, SAND, LAVA, MERCURY, GOO, FLIP, CODE, CONSOLE, FERRO, SUPERCOMPUTER, STYLES };
 
 	// The style with this name, as in a face's live.txt. STYLES if there's none.
 	static Style styleOf(const char *name);
@@ -152,14 +152,19 @@ private:
 	// and which character it has.
 	struct Tiles {
 		uint8_t width, height, columns, rows, left;
+		uint8_t shift;		// Of every other row, to the right
+
+		int16_t x(uint8_t column, uint8_t row) const { return left + column * width + (row & 1 ? shift : 0); }
 	};
-	static const Tiles codeTiles, consoleTiles;
+	static const Tiles codeTiles, consoleTiles, blinkerTiles;
 	static const uint16_t MOST_TILES = COLUMNS * ROWS / 3;
-	bool isTiled() const { return style == CODE || style == CONSOLE; }
-	const Tiles& tilesOf() const { return style == CODE ? codeTiles : consoleTiles; }
+	bool isTiled() const { return style == CODE || style == CONSOLE || style == SUPERCOMPUTER; }
+	const Tiles& tilesOf() const { return style == CODE ? codeTiles : style == CONSOLE ? consoleTiles : blinkerTiles; }
 	void maskTiles(uint8_t display);
 	void stepCode(uint8_t display);
 	void stepConsole(uint8_t display);
+	void stepBlinkers(uint8_t display);
+	void drawBlinker(uint8_t display, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels);
 	void drawCharacter(uint8_t state, uint16_t *pixels);
 	void drawLamp(uint8_t display, uint8_t column, uint8_t row, uint8_t state, uint16_t *pixels);
 	void renderTiles(uint8_t display, int16_t bottom, Push push, void *context);
