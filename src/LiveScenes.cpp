@@ -248,8 +248,8 @@ void LiveClock::setSceneColors() {
 	static const uint8_t bright[8][3] = { { 228, 52, 60 }, { 250, 146, 30 }, { 246, 208, 50 }, { 70, 190, 80 },
 		{ 40, 170, 214 }, { 70, 96, 226 }, { 160, 80, 214 }, { 240, 96, 160 } };
 	switch (style) {
-		case TERMINAL: {
-			static const Tone tones[] = { { 0, 0, 3, 1 }, { 32, 0, 30, 12 }, { 86, 6, 120, 48 }, { 150, 40, 236, 110 }, { 199, 190, 255, 210 } };
+		case TERMINAL: {	// The yellowish green of old phosphor
+			static const Tone tones[] = { { 0, 0, 2, 0 }, { 32, 5, 32, 7 }, { 86, 26, 122, 24 }, { 150, 92, 232, 58 }, { 199, 214, 255, 156 } };
 			mixTones(colors, tones);
 			break;
 		}
@@ -319,20 +319,18 @@ void LiveClock::setSceneColors() {
 }
 static uint8_t brightOf(uint8_t hue, uint8_t shade) { return 200 + (hue & 7) * 6 + shade; }
 
-// A digit of 8 x 12 dots, as on a terminal
-static const uint8_t dots[14][12] = {
-	{ 0x3c, 0x66, 0xc3, 0xc7, 0xcf, 0xdb, 0xf3, 0xe3, 0xc3, 0xc3, 0x66, 0x3c }, { 0x18, 0x38, 0x78, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7e },
-	{ 0x3c, 0x66, 0xc3, 0x03, 0x03, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0, 0xff }, { 0x7e, 0xc3, 0x03, 0x03, 0x06, 0x3c, 0x06, 0x03, 0x03, 0x03, 0xc3, 0x7e },
-	{ 0x06, 0x0e, 0x1e, 0x36, 0x66, 0xc6, 0xc6, 0xff, 0x06, 0x06, 0x06, 0x06 }, { 0xff, 0xc0, 0xc0, 0xc0, 0xfc, 0x06, 0x03, 0x03, 0x03, 0x03, 0xc6, 0x7c },
-	{ 0x1e, 0x30, 0x60, 0xc0, 0xdc, 0xe6, 0xc3, 0xc3, 0xc3, 0xc3, 0x66, 0x3c }, { 0xff, 0x03, 0x03, 0x06, 0x06, 0x0c, 0x0c, 0x18, 0x18, 0x30, 0x30, 0x30 },
-	{ 0x3c, 0x66, 0xc3, 0xc3, 0x66, 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0x66, 0x3c }, { 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0xc3, 0x67, 0x3b, 0x03, 0x06, 0x0c, 0x78 },
-	{ 0x00, 0x00, 0x18, 0x3c, 0x18, 0x00, 0x00, 0x00, 0x18, 0x3c, 0x18, 0x00 }, { 0x18, 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0xff, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
-	{ 0xfc, 0xc6, 0xc3, 0xc3, 0xc6, 0xfc, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0 }, { 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff },
+// A digit of 5 x 7 dots, as the first terminals had
+static const uint8_t dots[14][7] = {
+	{ 0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e }, { 0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e }, { 0x0e, 0x11, 0x01, 0x06, 0x08, 0x10, 0x1f },
+	{ 0x1f, 0x01, 0x02, 0x06, 0x01, 0x11, 0x0e }, { 0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02 }, { 0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e },
+	{ 0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e }, { 0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 }, { 0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e },
+	{ 0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c }, { 0x00, 0x04, 0x04, 0x00, 0x04, 0x04, 0x00 }, { 0x0e, 0x11, 0x11, 0x1f, 0x11, 0x11, 0x11 },
+	{ 0x1e, 0x11, 0x11, 0x1e, 0x10, 0x10, 0x10 }, { 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f, 0x1f },
 };
 static const char BLOCK = 1;		// All of them
 static uint8_t dotsOf(char glyph, int8_t row) {
 	int8_t n = glyph >= '0' && glyph <= ':' ? glyph - '0' : glyph == 'a' ? 11 : glyph == 'p' ? 12 : glyph == BLOCK ? 13 : -1;
-	return n < 0 || row < 0 || row > 11 ? 0 : dots[n][row];
+	return n < 0 || row < 0 || row > 6 ? 0 : dots[n][row];
 }
 
 // ---- A terminal: someone types the time, and corrects it from the right ----
@@ -343,13 +341,17 @@ struct Typist {
 	uint8_t glow[LiveClock::DISPLAYS];
 	uint8_t typed, wait;
 	uint8_t idle;
+	uint8_t hum;		// Where the dark bar is that rolls down the screen
+	uint8_t jolt, jolted;		// What's typed jumps aside for a moment, and on which display
 };
 
 void LiveClock::stepTerminal() {
 	Typist &t = *(Typist *)scratch();
-	for (uint8_t &g : t.glow) {
-		g = g * 13 / 16;
+	t.hum++;
+	for (uint8_t &g : t.glow) {		// Slow phosphor. In few steps, as each sends the whole digit again
+		g = t.hum & 3 ? g : g * 5 / 8;
 	}
+	t.jolt -= t.jolt > 0;
 	t.idle += t.idle < 250 ? 1 : -200;
 	if (t.wait > 0) {
 		t.wait--;
@@ -370,6 +372,8 @@ void LiveClock::stepTerminal() {
 		t.glow[d] = 200;
 		t.text[d] = 0;
 		t.typed--;
+		t.jolt = 4;
+		t.jolted = d;
 		t.wait = 1 + (random(4) == 0);
 		t.idle = 0;
 		if (t.typed == right) {
@@ -378,6 +382,8 @@ void LiveClock::stepTerminal() {
 	} else if (t.typed < n) {
 		uint8_t d = places[t.typed++];
 		t.text[d] = shapes[d];
+		t.jolt = 4;
+		t.jolted = d;
 		t.wait = 1 + random(4);
 		t.idle = 0;
 	}
@@ -399,33 +405,48 @@ void LiveClock::drawTerminal(Canvas &c) {
 	}
 	bool waiting = d == last && t.typed > place && blink;
 
-	const uint8_t DOT_WIDE = 12, DOT_HIGH = 15, LEFT = 9, TOP = 30;
+	const int16_t DOT_WIDE = 19, DOT_HIGH = 24, LEFT = 10, TOP = 36;
+	// One dot is six lines of the beam high, with the dark of the glass between them
+	static const uint8_t beam[4] = { 150, 255, 150, 18 };
+	auto lit = [](uint8_t b, int16_t n) -> int32_t { return n >= 0 && n < 5 ? b >> (4 - n) & 1 : 0; };
 	for (int16_t y = 0; y < HEIGHT; y++) {
 		int16_t row = y < TOP ? -1 : (y - TOP) / DOT_HIGH, in = y < TOP ? 0 : (y - TOP) % DOT_HIGH;
 		uint8_t bits = dotsOf(glyph, row), old = dotsOf(ghost, row);
-		// The beam's lines: bright in the middle, and dark between them
-		uint8_t line = y % 4 == 3 ? 92 : y % 4 == 1 ? 256 - 1 : 214;
+		int32_t line = beam[y & 3];
+		uint8_t behind = (uint8_t)(y - t.hum);
+		if (behind < 44) {
+			line = line * 13 / 16;
+		}
 		// Light around the dots: how many are lit nearby
-		int16_t near = in < DOT_HIGH / 2 ? row - 1 : row + 1, weight = size(in - DOT_HIGH / 2) * 16 / DOT_HIGH;
+		int16_t near = in < DOT_HIGH / 2 ? row - 1 : row + 1, weight = size(in - DOT_HIGH / 2);
 		uint8_t beside = dotsOf(glyph, near);
-		int32_t edge = 7 - size(y - 120) * 7 / 120;
+		// The glass is round: narrower at the top and the bottom, and its corners are dark
+		int32_t up = size(y * 2 - 239), bend = 256 + up * up / 1800;
+		int32_t corner = up > 196 ? (up - 196) * (up - 196) / 84 : 0;
+		int16_t side = t.jolt > 0 && t.jolted == d ? 2 : 0;
 		for (int16_t x = 0; x < WIDTH; x++) {
-			int16_t column = x < LEFT ? -1 : (x - LEFT) / DOT_WIDE, part = x < LEFT ? 0 : (x - LEFT) % DOT_WIDE;
-			auto lit = [](uint8_t b, int16_t n) -> int32_t { return n >= 0 && n < 8 ? b >> (7 - n) & 1 : 0; };
-			int32_t v = most(0, edge - size(x - 67) / 14);
-			int32_t here = lit(bits, column), next = lit(bits, part < DOT_WIDE / 2 ? column - 1 : column + 1);
-			int32_t far = size(part * 2 + 1 - DOT_WIDE);		// 1 to 11: from its middle
-			int32_t halo = here * 60 + next * (far * 5) + lit(beside, column) * weight * 7;
-			v += halo;
-			if (here) {
-				v += next ? 170 : far < 9 ? 170 : 110;
-			} else if (lit(old, column)) {
-				v += t.glow[d] / 2;
+			int32_t off = size(x * 2 - 134), edge = 67 - off / 2 - corner;
+			if (edge <= 0) {
+				c.pixels[x] = 0;
+				continue;
 			}
-			if (waiting && x > 112 && x < 131 && y >= TOP && y < TOP + 12 * DOT_HIGH) {
+			int16_t at = 67 + ((x - 67) * bend >> 8) - side - LEFT;
+			int16_t column = at < 0 ? -1 : at / DOT_WIDE, part = at < 0 ? 0 : at % DOT_WIDE;
+			int32_t here = lit(bits, column), left = lit(bits, column - 1), right = lit(bits, column + 1);
+			int32_t v = 20 - up / 20 - off / 16;
+			v += lit(beside, column) * weight * 3;
+			if (here) {		// The beam takes a while to come on, and dips between two dots
+				v += part < 3 && !left ? 70 + part * 45 : part == 0 || part == DOT_WIDE - 1 ? 165 : 205;
+			} else {		// And to go off
+				v += left ? 110 * (DOT_WIDE - part) * (DOT_WIDE - part) / (DOT_WIDE * DOT_WIDE) : 0;
+				v += right && part > 11 ? (part - 11) * 7 : 0;
+				v += lit(old, column) * t.glow[d] * 5 / 8;
+			}
+			if (waiting && x > 113 && x < 130 && y >= TOP && y < TOP + 7 * DOT_HIGH) {
 				v += 200;
 			}
-			v = v * line * 3 >> 10;
+			v = within(v, 0, 240) * line >> 8;
+			v = edge < 8 ? v * edge / 8 : v;
 			c.pixels[x] = colors[v > 199 ? 199 : v];
 		}
 		c.put(y);
@@ -870,6 +891,21 @@ void LiveClock::drawPins(Canvas &c) {
 	}
 }
 
+// A digit of 8 x 12 dots
+static const uint8_t blockDots[13][12] = {
+	{ 0x3c, 0x66, 0xc3, 0xc7, 0xcf, 0xdb, 0xf3, 0xe3, 0xc3, 0xc3, 0x66, 0x3c }, { 0x18, 0x38, 0x78, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x7e },
+	{ 0x3c, 0x66, 0xc3, 0x03, 0x03, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xc0, 0xff }, { 0x7e, 0xc3, 0x03, 0x03, 0x06, 0x3c, 0x06, 0x03, 0x03, 0x03, 0xc3, 0x7e },
+	{ 0x06, 0x0e, 0x1e, 0x36, 0x66, 0xc6, 0xc6, 0xff, 0x06, 0x06, 0x06, 0x06 }, { 0xff, 0xc0, 0xc0, 0xc0, 0xfc, 0x06, 0x03, 0x03, 0x03, 0x03, 0xc6, 0x7c },
+	{ 0x1e, 0x30, 0x60, 0xc0, 0xdc, 0xe6, 0xc3, 0xc3, 0xc3, 0xc3, 0x66, 0x3c }, { 0xff, 0x03, 0x03, 0x06, 0x06, 0x0c, 0x0c, 0x18, 0x18, 0x30, 0x30, 0x30 },
+	{ 0x3c, 0x66, 0xc3, 0xc3, 0x66, 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0x66, 0x3c }, { 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0xc3, 0x67, 0x3b, 0x03, 0x06, 0x0c, 0x78 },
+	{ 0x00, 0x00, 0x18, 0x3c, 0x18, 0x00, 0x00, 0x00, 0x18, 0x3c, 0x18, 0x00 }, { 0x18, 0x3c, 0x66, 0xc3, 0xc3, 0xc3, 0xff, 0xc3, 0xc3, 0xc3, 0xc3, 0xc3 },
+	{ 0xfc, 0xc6, 0xc3, 0xc3, 0xc6, 0xfc, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0, 0xc0 },
+};
+static uint8_t blockDotsOf(char glyph, int8_t row) {
+	int8_t n = glyph >= '0' && glyph <= ':' ? glyph - '0' : glyph == 'a' ? 11 : glyph == 'p' ? 12 : -1;
+	return n < 0 || row < 0 || row > 11 ? 0 : blockDots[n][row];
+}
+
 // ---- Blocks that fall into place ----
 
 void LiveClock::drawBlocks(Canvas &c) {
@@ -903,7 +939,7 @@ void LiveClock::drawBlocks(Canvas &c) {
 			}
 		} else {
 			for (int8_t row = 0; row < 12; row++) {
-				uint8_t bits = dotsOf(glyph, row);
+				uint8_t bits = blockDotsOf(glyph, row);
 				if (old) {		// Full rows flash and go, from the sides to the middle
 					uint8_t gone = t * 2 > 2 ? t * 2 - 2 : 0;
 					bits &= 0xff >> gone & 0xff << gone;
